@@ -203,8 +203,8 @@ export function createDeskStage(
   group.add(lampTarget);
   lampLight.target = lampTarget;
   lampLight.castShadow = true;
-  lampLight.shadow.mapSize.set(1024, 1024);
-  lampLight.shadow.bias = -0.0008;
+  lampLight.shadow.mapSize.set(512, 512);
+  lampLight.shadow.bias = -0.0012;
   group.add(lampLight);
 
   const lampGlow = new THREE.PointLight(0xffd088, 1.25, 2.6, 1.9);

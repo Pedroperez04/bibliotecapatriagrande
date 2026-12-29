@@ -234,8 +234,12 @@ function wrapSpineLines(title: string, maxCharsPerLine: number): string[] {
   return lines.slice(0, 2);
 }
 
-export function createSpineTexture(book: BookItem, maxAnisotropy: number): THREE.CanvasTexture {
-  const [canvas, ctx] = createCanvas(256, 1024);
+export function createSpineTexture(book: BookItem, maxAnisotropy: number, compact = false): THREE.CanvasTexture {
+  const w = compact ? 128 : 224;
+  const h = compact ? 512 : 896;
+  const scale = w / 256;
+  const [canvas, ctx] = createCanvas(w, h);
+  ctx.scale(scale, scale);
   let base = book.spineColor || "#244340";
   let lum = relativeLuminance(base);
 

@@ -78,13 +78,11 @@ body,
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 15vw;
-  max-width: 210px;
+  width: 17vw;
+  max-width: 240px;
   pointer-events: none;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
   opacity: 0;
-  transition: opacity 420ms ease;
+  transition: opacity 380ms ease;
   z-index: 2;
 }
 
@@ -94,14 +92,40 @@ body,
 
 .dof-edge-left {
   left: 0;
-  mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 45%, rgba(0, 0, 0, 0) 100%);
-  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 45%, rgba(0, 0, 0, 0) 100%);
+  background: linear-gradient(
+    to right,
+    rgba(249, 250, 232, 0.52) 0%,
+    rgba(249, 250, 232, 0.22) 48%,
+    rgba(249, 250, 232, 0) 100%
+  );
 }
 
 .dof-edge-right {
   right: 0;
-  mask-image: linear-gradient(to left, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 45%, rgba(0, 0, 0, 0) 100%);
-  -webkit-mask-image: linear-gradient(to left, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.55) 45%, rgba(0, 0, 0, 0) 100%);
+  background: linear-gradient(
+    to left,
+    rgba(249, 250, 232, 0.52) 0%,
+    rgba(249, 250, 232, 0.22) 48%,
+    rgba(249, 250, 232, 0) 100%
+  );
+}
+
+.mode-lamp .dof-edge-left {
+  background: linear-gradient(
+    to right,
+    rgba(20, 22, 25, 0.68) 0%,
+    rgba(20, 22, 25, 0.30) 48%,
+    rgba(20, 22, 25, 0) 100%
+  );
+}
+
+.mode-lamp .dof-edge-right {
+  background: linear-gradient(
+    to left,
+    rgba(20, 22, 25, 0.68) 0%,
+    rgba(20, 22, 25, 0.30) 48%,
+    rgba(20, 22, 25, 0) 100%
+  );
 }
 
 .top-chrome {

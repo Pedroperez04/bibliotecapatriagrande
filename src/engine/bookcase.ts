@@ -261,9 +261,7 @@ export function buildBookcase(
   target.position.set(0, -0.22, -0.05);
   group.add(target);
   barLight.target = target;
-  barLight.castShadow = true;
-  barLight.shadow.mapSize.set(512, 512);
-  barLight.shadow.bias = -0.001;
+  barLight.castShadow = false;
   group.add(barLight);
 
   const fillLight = new THREE.PointLight(0xffcf87, 1.25, 3.2, 1.8);
@@ -290,7 +288,7 @@ export function buildBookcase(
       const bookD = Math.max(book.thickness * 1.48, 0.044);
 
       const coverTex = book.cover ? getCoverTexture(book) : trackTex(createFallbackCoverTexture(book, maxAnisotropy));
-      const spineTex = trackTex(createSpineTexture(book, maxAnisotropy));
+      const spineTex = trackTex(createSpineTexture(book, maxAnisotropy, true));
       const backColor = new THREE.Color(book.spineColor || "#244340").multiplyScalar(0.84);
 
       const coverMat = trackMat(
@@ -326,8 +324,8 @@ export function buildBookcase(
 
       const geom = trackGeom(new THREE.BoxGeometry(bookW, bookH, bookD));
       const mesh = new THREE.Mesh(geom, materials);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
 
       if (isFaceOut) {
         if (cursorX + bookW > maxX) return;

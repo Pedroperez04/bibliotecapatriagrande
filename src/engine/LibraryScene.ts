@@ -54,6 +54,7 @@ export class LibraryScene {
 
   private pointerX = 0;
   private pointerY = 0;
+  private pointerMoved = false;
   private raycaster = new THREE.Raycaster();
   private pointerNdc = new THREE.Vector2(99, 99);
 
@@ -99,14 +100,14 @@ export class LibraryScene {
       alpha: false,
     });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
-    this.maxAnisotropy = Math.min(this.renderer.capabilities.getMaxAnisotropy(), 8);
+    this.maxAnisotropy = Math.min(this.renderer.capabilities.getMaxAnisotropy(), 4);
 
     const muralTex = this.loader.load("./assets/mural.webp");
     muralTex.colorSpace = THREE.SRGBColorSpace;
@@ -386,7 +387,7 @@ export class LibraryScene {
       return;
     }
 
-    this.updateHover();
+    this.pointerMoved = true;
   };
 
   private onPointerUp = (e: PointerEvent) => {
@@ -576,23 +577,26 @@ export class LibraryScene {
     this.roomKeyLight.intensity = THREE.MathUtils.lerp(0.58, 0.12, lampFactor);
     this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.04, 1.10, lampFactor);
 
+    const isDesk = this.viewMode === "desk";
+
     this.mountedCases.forEach((bc, idx) => {
       const dist = Math.abs(idx - this.activeShelfIndex);
       const isFocused = dist === 0;
       const targetZ = isFocused ? 0 : -0.32;
       bc.group.position.z = THREE.MathUtils.lerp(bc.group.position.z, targetZ, Math.min(1, dt * 7));
 
+      bc.barLight.visible = !isDesk && isFocused;
+      bc.fillLight.visible = !isDesk && isFocused;
+
       const baseBar = THREE.MathUtils.lerp(4.4, 7.6, lampFactor);
-      bc.barLight.intensity = isFocused ? baseBar : baseBar * 0.42;
-      bc.fillLight.intensity = isFocused
-        ? THREE.MathUtils.lerp(1.05, 1.75, lampFactor)
-        : 0.32;
+      bc.barLight.intensity = baseBar;
+      bc.fillLight.intensity = THREE.MathUtils.lerp(1.05, 1.75, lampFactor);
       bc.bulbMaterial.emissiveIntensity = isFocused
         ? THREE.MathUtils.lerp(1.6, 2.7, lampFactor)
-        : 0.9;
+        : 0.85;
 
       for (const rig of bc.bookRigs) {
-        const isHovered = this.viewMode === "shelves" && rig.book.id === this.hoveredBookId;
+        const isHovered = !isDesk && rig.book.id === this.hoveredBookId;
         rig.pullSpring.setTarget(isHovered ? 0.085 : 0);
         rig.tiltSpring.setTarget(isHovered ? -0.09 : 0);
         const pull = rig.pullSpring.step(dt);
@@ -602,10 +606,19 @@ export class LibraryScene {
       }
     });
 
+    this.deskStage.lampLight.visible = isDesk;
+    this.deskStage.lampGlow.visible = isDesk;
     this.deskStage.lampLight.intensity = THREE.MathUtils.lerp(3.8, 7.4, lampFactor);
     this.deskStage.lampGlow.intensity = THREE.MathUtils.lerp(0.95, 2.1, lampFactor);
     this.deskStage.shadeMat.emissiveIntensity = THREE.MathUtils.lerp(0.24, 0.54, lampFactor);
-    this.deskStage.update(dt, this.pointerX, this.pointerY);
+    if (isDesk) {
+      this.deskStage.update(dt, this.pointerX, this.pointerY);
+    }
+
+    if (this.pointerMoved && !this.isDragging) {
+      this.pointerMoved = false;
+      this.updateHover();
+    }
 
     const parallaxX = this.isDragging ? 0 : this.pointerX * (this.viewMode === "shelves" ? 0.055 : 0.045);
     const parallaxY = this.isDragging ? 0 : this.pointerY * 0.025;
