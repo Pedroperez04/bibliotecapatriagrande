@@ -13,7 +13,9 @@ export interface DeskBookRig {
   book: BookItem;
   index: number;
   mesh: THREE.Mesh;
+  hitMesh: THREE.Mesh;
   shadowPlane: THREE.Mesh;
+  restX: number;
   xSpring: SpringValue;
   zSpring: SpringValue;
   rotYSpring: SpringValue;
@@ -65,6 +67,12 @@ export function createDeskStage(
   group.add(deskEdge);
 
   const pagesMat = new THREE.MeshLambertMaterial({ map: wood.pagesMap });
+  const hitMat = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    colorWrite: false,
+  });
   const contactShadowMat = new THREE.MeshBasicMaterial({
     map: wood.shadowMap,
     transparent: true,
@@ -223,6 +231,7 @@ export function createDeskStage(
       if (m !== pagesMat) m.dispose();
     }
     booksContainer.remove(rig.mesh);
+    booksContainer.remove(rig.hitMesh);
     booksContainer.remove(rig.shadowPlane);
   }
 
@@ -283,6 +292,11 @@ export function createDeskStage(
       mesh.userData = { type: "desk-book", bookId: book.id, index: i };
       booksContainer.add(mesh);
 
+      const hitMesh = new THREE.Mesh(SHARED_UNIT_BOX, hitMat);
+      hitMesh.position.y = -0.30 + height / 2;
+      hitMesh.userData = { type: "desk-book", bookId: book.id, index: i };
+      booksContainer.add(hitMesh);
+
       const shadowPlane = new THREE.Mesh(SHARED_SHADOW_PLANE, contactShadowMat);
       shadowPlane.rotation.x = -Math.PI / 2;
       shadowPlane.position.set(0, -0.298, 0);
@@ -293,11 +307,13 @@ export function createDeskStage(
         book,
         index: i,
         mesh,
+        hitMesh,
         shadowPlane,
-        xSpring: new SpringValue(spawnX, 145, 22),
-        zSpring: new SpringValue(-0.04, 155, 23),
-        rotYSpring: new SpringValue(Math.PI / 2, 130, 21),
-        ySpring: new SpringValue(-0.30 + height / 2, 180, 24),
+        restX: spawnX,
+        xSpring: new SpringValue(spawnX, 180, 24),
+        zSpring: new SpringValue(-0.04, 310, 28),
+        rotYSpring: new SpringValue(Math.PI / 2, 280, 26),
+        ySpring: new SpringValue(-0.30 + height / 2, 280, 26),
         width,
         height,
         depth,
@@ -325,6 +341,9 @@ export function createDeskStage(
       leftCursor -= rig.depth + 0.006;
       const tz = -0.05;
       const tr = Math.PI / 2;
+      rig.restX = tx;
+      rig.hitMesh.scale.set(rig.depth + 0.006, rig.height, rig.width);
+      rig.hitMesh.position.set(tx, -0.30 + rig.height / 2, tz + 0.02);
       if (instant) {
         rig.xSpring.snap(tx);
         rig.zSpring.snap(tz);
@@ -336,6 +355,9 @@ export function createDeskStage(
       }
     }
 
+    activeRig.restX = activeCenterX;
+    activeRig.hitMesh.scale.set(activeRig.width, activeRig.height, activeRig.depth + 0.04);
+    activeRig.hitMesh.position.set(activeCenterX, -0.30 + activeRig.height / 2, 0.055);
     if (instant) {
       activeRig.xSpring.snap(activeCenterX);
       activeRig.zSpring.snap(0.055);
@@ -356,6 +378,9 @@ export function createDeskStage(
       rightCursor += rig.depth + 0.006;
       const tz = -0.04;
       const tr = Math.PI / 2;
+      rig.restX = tx;
+      rig.hitMesh.scale.set(rig.depth + 0.006, rig.height, rig.width);
+      rig.hitMesh.position.set(tx, -0.30 + rig.height / 2, tz + 0.02);
       if (instant) {
         rig.xSpring.snap(tx);
         rig.zSpring.snap(tz);
@@ -395,20 +420,24 @@ export function createDeskStage(
     for (const rig of bookRigs) {
       const isActive = rig.index === currentActive;
       const isHovered = rig.book.id === hoveredBookId;
+      const restZ = isActive ? 0.06 : rig.index < currentActive ? -0.05 : -0.04;
+      const restY = -0.30 + rig.height / 2;
 
-      const baseZ = isActive ? 0.06 : rig.index < currentActive ? -0.05 : -0.04;
-      const hoverZ = !isActive && isHovered ? 0.24 : 0;
-      rig.zSpring.setTarget(baseZ + hoverZ);
-
-      const baseRot = isActive
-        ? 0.06 + pointerX * 0.08
-        : isHovered
-          ? 0.14
-          : Math.PI / 2;
-      rig.rotYSpring.setTarget(baseRot);
-
-      const baseY = -0.30 + rig.height / 2 + (isHovered ? 0.022 : 0);
-      rig.ySpring.setTarget(baseY);
+      if (isActive) {
+        rig.zSpring.setTarget(restZ);
+        rig.rotYSpring.setTarget(0.06 + pointerX * 0.08);
+        rig.ySpring.setTarget(restY + (isHovered ? 0.015 : 0));
+      } else if (isHovered) {
+        const cleared = rig.zSpring.value > restZ + 0.20;
+        rig.zSpring.setTarget(restZ + 0.34);
+        rig.rotYSpring.setTarget(cleared ? 0.08 : Math.PI / 2);
+        rig.ySpring.setTarget(cleared ? restY + 0.16 : restY + 0.02);
+      } else {
+        const aligned = rig.rotYSpring.value > 1.28;
+        rig.rotYSpring.setTarget(Math.PI / 2);
+        rig.ySpring.setTarget(restY);
+        rig.zSpring.setTarget(aligned ? restZ : restZ + 0.24);
+      }
 
       const mx = rig.xSpring.step(dt);
       const my = rig.ySpring.step(dt);
@@ -417,7 +446,7 @@ export function createDeskStage(
 
       rig.mesh.position.set(mx, my, mz);
       rig.mesh.rotation.y = mry;
-      rig.mesh.rotation.x = isActive ? -0.025 + pointerY * 0.04 : isHovered ? -0.03 : 0;
+      rig.mesh.rotation.x = isActive ? -0.025 + pointerY * 0.04 : isHovered ? -0.02 : 0;
 
       rig.shadowPlane.position.set(mx, -0.298, mz);
       const sw = isActive || isHovered ? rig.width * 1.15 : rig.depth * 2.1;

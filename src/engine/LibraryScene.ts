@@ -473,16 +473,22 @@ export class LibraryScene {
     if (this.viewMode === "shelves") {
       const activeCase = this.mountedCases.get(this.activeShelfIndex);
       if (activeCase) {
-        const hits = this.raycaster.intersectObjects(
-          activeCase.bookRigs.map((r) => r.mesh),
+        const slotHits = this.raycaster.intersectObjects(
+          activeCase.bookRigs.map((r) => r.hitMesh),
           false,
         );
-        if (hits.length > 0) {
-          const hoveredHit = this.hoveredBookId
-            ? hits.find((h) => h.object.userData.bookId === this.hoveredBookId)
-            : null;
-          nextHover = (hoveredHit ?? hits[0]).object.userData.bookId as number;
+        if (slotHits.length > 0) {
+          nextHover = slotHits[0].object.userData.bookId as number;
           cursor = "pointer";
+        } else if (this.hoveredBookId !== null) {
+          const hoveredRig = activeCase.bookRigs.find((r) => r.book.id === this.hoveredBookId);
+          if (hoveredRig) {
+            const raisedHits = this.raycaster.intersectObject(hoveredRig.mesh, false);
+            if (raisedHits.length > 0) {
+              nextHover = this.hoveredBookId;
+              cursor = "pointer";
+            }
+          }
         }
       }
     } else {
@@ -490,16 +496,22 @@ export class LibraryScene {
       if (lampHits.length > 0) {
         cursor = "pointer";
       } else {
-        const bookHits = this.raycaster.intersectObjects(
-          this.deskStage.bookRigs.map((r) => r.mesh),
+        const slotHits = this.raycaster.intersectObjects(
+          this.deskStage.bookRigs.map((r) => r.hitMesh),
           false,
         );
-        if (bookHits.length > 0) {
-          const hoveredHit = this.hoveredBookId
-            ? bookHits.find((h) => h.object.userData.bookId === this.hoveredBookId)
-            : null;
-          nextHover = (hoveredHit ?? bookHits[0]).object.userData.bookId as number;
+        if (slotHits.length > 0) {
+          nextHover = slotHits[0].object.userData.bookId as number;
           cursor = "pointer";
+        } else if (this.hoveredBookId !== null) {
+          const hoveredRig = this.deskStage.bookRigs.find((r) => r.book.id === this.hoveredBookId);
+          if (hoveredRig) {
+            const raisedHits = this.raycaster.intersectObject(hoveredRig.mesh, false);
+            if (raisedHits.length > 0) {
+              nextHover = this.hoveredBookId;
+              cursor = "pointer";
+            }
+          }
         }
       }
     }
@@ -523,10 +535,11 @@ export class LibraryScene {
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
     if (this.viewMode === "shelves") {
-      const allBookMeshes = Array.from(this.mountedCases.values()).flatMap((bc) =>
-        bc.bookRigs.map((r) => r.mesh),
-      );
-      const hits = this.raycaster.intersectObjects(allBookMeshes, false);
+      const allTargets = Array.from(this.mountedCases.values()).flatMap((bc) => [
+        ...bc.bookRigs.map((r) => r.hitMesh),
+        ...bc.bookRigs.map((r) => r.mesh),
+      ]);
+      const hits = this.raycaster.intersectObjects(allTargets, false);
       if (hits.length > 0) {
         const { bookId, shelfIndex } = hits[0].object.userData as {
           bookId: number;
@@ -550,10 +563,11 @@ export class LibraryScene {
       return;
     }
 
-    const bookHits = this.raycaster.intersectObjects(
-      this.deskStage.bookRigs.map((r) => r.mesh),
-      false,
-    );
+    const deskTargets = [
+      ...this.deskStage.bookRigs.map((r) => r.hitMesh),
+      ...this.deskStage.bookRigs.map((r) => r.mesh),
+    ];
+    const bookHits = this.raycaster.intersectObjects(deskTargets, false);
     if (bookHits.length > 0) {
       const { bookId, index } = bookHits[0].object.userData as {
         bookId: number;
@@ -624,7 +638,11 @@ export class LibraryScene {
       const activeCase = this.mountedCases.get(this.activeShelfIndex);
       if (activeCase) {
         for (const rig of activeCase.bookRigs) {
-          if (!rig.pullSpring.isSettled() || !rig.rotYSpring.isSettled()) {
+          if (
+            !rig.pullSpring.isSettled() ||
+            !rig.liftSpring.isSettled() ||
+            !rig.rotYSpring.isSettled()
+          ) {
             bookAnimating = true;
             break;
           }
@@ -632,7 +650,12 @@ export class LibraryScene {
       }
     } else {
       for (const rig of this.deskStage.bookRigs) {
-        if (!rig.xSpring.isSettled() || !rig.zSpring.isSettled() || !rig.rotYSpring.isSettled()) {
+        if (
+          !rig.xSpring.isSettled() ||
+          !rig.ySpring.isSettled() ||
+          !rig.zSpring.isSettled() ||
+          !rig.rotYSpring.isSettled()
+        ) {
           bookAnimating = true;
           break;
         }
@@ -697,14 +720,21 @@ export class LibraryScene {
         const isHovered = !isDesk && isFocused && rig.book.id === this.hoveredBookId;
         if (rig.isFaceOut) {
           rig.pullSpring.setTarget(isHovered ? 0.14 : 0);
-          rig.liftSpring.setTarget(isHovered ? 0.016 : 0);
+          rig.liftSpring.setTarget(isHovered ? 0.025 : 0);
           rig.rotYSpring.setTarget(isHovered ? 0.0 : rig.baseRotY);
           rig.rotXSpring.setTarget(isHovered ? -0.02 : rig.baseRotX);
+        } else if (isHovered) {
+          const clearedShelf = rig.pullSpring.value > 0.25;
+          rig.pullSpring.setTarget(0.42);
+          rig.rotYSpring.setTarget(clearedShelf ? 0.02 : Math.PI / 2);
+          rig.liftSpring.setTarget(clearedShelf ? 0.17 : 0.02);
+          rig.rotXSpring.setTarget(clearedShelf ? -0.025 : 0);
         } else {
-          rig.pullSpring.setTarget(isHovered ? 0.34 : 0);
-          rig.liftSpring.setTarget(isHovered ? 0.018 : 0);
-          rig.rotYSpring.setTarget(isHovered ? 0.03 : rig.baseRotY);
-          rig.rotXSpring.setTarget(isHovered ? -0.025 : rig.baseRotX);
+          const alignedSpine = rig.rotYSpring.value > 1.28;
+          rig.rotYSpring.setTarget(Math.PI / 2);
+          rig.rotXSpring.setTarget(0);
+          rig.liftSpring.setTarget(0);
+          rig.pullSpring.setTarget(alignedSpine ? 0 : 0.28);
         }
 
         const pull = rig.pullSpring.step(dt);
@@ -714,7 +744,7 @@ export class LibraryScene {
         const edgeShift = !rig.isFaceOut && pull > 0.01
           ? THREE.MathUtils.clamp(rig.baseX, -0.82, 0.82) - rig.baseX
           : 0;
-        const shiftFactor = pull / 0.34;
+        const shiftFactor = Math.min(1, pull / 0.42);
 
         rig.mesh.position.set(rig.baseX + edgeShift * shiftFactor, rig.baseY + lift, rig.baseZ + pull);
         rig.mesh.rotation.set(rotX, rotY, 0);

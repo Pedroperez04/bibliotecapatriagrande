@@ -12,6 +12,7 @@ export interface ShelfBookRig {
   book: BookItem;
   shelfIndex: number;
   mesh: THREE.Mesh;
+  hitMesh: THREE.Mesh;
   isFaceOut: boolean;
   baseX: number;
   baseY: number;
@@ -102,6 +103,14 @@ export function buildBookcase(
   const backMat = trackMat(new THREE.MeshLambertMaterial({ map: wood.planksMap }));
   const darkTrimMat = trackMat(new THREE.MeshLambertMaterial({ map: wood.darkTrimMap }));
   const pagesMat = trackMat(new THREE.MeshLambertMaterial({ map: wood.pagesMap }));
+  const hitMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      colorWrite: false,
+    }),
+  );
 
   const brassMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -262,20 +271,28 @@ export function buildBookcase(
         cursorX += bookW + 0.065;
         mesh.userData = { type: "shelf-book", bookId: book.id, shelfIndex };
         group.add(mesh);
+
+        const hitMesh = new THREE.Mesh(SHARED_UNIT_BOX, hitMat);
+        hitMesh.scale.set(bookW, bookH, bookD + 0.04);
+        hitMesh.position.set(posX, posY, posZ + 0.02);
+        hitMesh.userData = { type: "shelf-book", bookId: book.id, shelfIndex };
+        group.add(hitMesh);
+
         bookRigs.push({
           book,
           shelfIndex,
           mesh,
+          hitMesh,
           isFaceOut: true,
           baseX: posX,
           baseY: posY,
           baseZ: posZ,
           baseRotY: 0.03,
           baseRotX: -0.045,
-          pullSpring: new SpringValue(0, 175, 22),
-          liftSpring: new SpringValue(0, 175, 22),
-          rotYSpring: new SpringValue(0.03, 155, 21),
-          rotXSpring: new SpringValue(-0.045, 165, 22),
+          pullSpring: new SpringValue(0, 300, 28),
+          liftSpring: new SpringValue(0, 280, 26),
+          rotYSpring: new SpringValue(0.03, 280, 26),
+          rotXSpring: new SpringValue(-0.045, 280, 26),
         });
       } else {
         if (cursorX + bookD > maxX) return;
@@ -288,20 +305,28 @@ export function buildBookcase(
         if (idx === 4) cursorX += 0.055;
         mesh.userData = { type: "shelf-book", bookId: book.id, shelfIndex };
         group.add(mesh);
+
+        const hitMesh = new THREE.Mesh(SHARED_UNIT_BOX, hitMat);
+        hitMesh.scale.set(bookD + 0.006, bookH, bookW);
+        hitMesh.position.set(posX, posY, posZ + 0.02);
+        hitMesh.userData = { type: "shelf-book", bookId: book.id, shelfIndex };
+        group.add(hitMesh);
+
         bookRigs.push({
           book,
           shelfIndex,
           mesh,
+          hitMesh,
           isFaceOut: false,
           baseX: posX,
           baseY: posY,
           baseZ: posZ,
           baseRotY: Math.PI / 2,
           baseRotX: 0,
-          pullSpring: new SpringValue(0, 165, 21),
-          liftSpring: new SpringValue(0, 165, 21),
-          rotYSpring: new SpringValue(Math.PI / 2, 145, 20),
-          rotXSpring: new SpringValue(0, 165, 22),
+          pullSpring: new SpringValue(0, 330, 28),
+          liftSpring: new SpringValue(0, 290, 26),
+          rotYSpring: new SpringValue(Math.PI / 2, 300, 26),
+          rotXSpring: new SpringValue(0, 280, 26),
         });
       }
     });
