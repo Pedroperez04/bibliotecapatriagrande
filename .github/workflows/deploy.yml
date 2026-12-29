@@ -35,19 +35,25 @@ jobs:
           python-version: "3.12"
 
       - name: Sincronizar stock y catálogo de Tiendanube
-        if: ${{ secrets.TIENDANUBE_ACCESS_TOKEN != '' && secrets.TIENDANUBE_STORE_ID != '' }}
         env:
           TIENDANUBE_STORE_ID: ${{ secrets.TIENDANUBE_STORE_ID }}
           TIENDANUBE_ACCESS_TOKEN: ${{ secrets.TIENDANUBE_ACCESS_TOKEN }}
           TIENDANUBE_USER_AGENT: ${{ secrets.TIENDANUBE_USER_AGENT }}
         run: |
-          pip install --quiet pillow
-          python scripts/sync_tiendanube.py
+          if [ -n "$TIENDANUBE_ACCESS_TOKEN" ] && [ -n "$TIENDANUBE_STORE_ID" ]; then
+            pip install --quiet pillow
+            python scripts/sync_tiendanube.py
+          else
+            echo "Sin secretos de Tiendanube configurados; se usa el catalogo actual."
+          fi
 
       - name: Instalar dependencias y compilar
         run: |
           npm ci
           npm run build
+
+      - name: Configurar GitHub Pages
+        uses: actions/configure-pages@v5
 
       - name: Preparar artefacto de GitHub Pages
         uses: actions/upload-pages-artifact@v3
