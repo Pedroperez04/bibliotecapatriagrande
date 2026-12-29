@@ -12,10 +12,16 @@ export interface ShelfBookRig {
   book: BookItem;
   shelfIndex: number;
   mesh: THREE.Mesh;
+  isFaceOut: boolean;
+  baseX: number;
+  baseY: number;
   baseZ: number;
   baseRotY: number;
+  baseRotX: number;
   pullSpring: SpringValue;
-  tiltSpring: SpringValue;
+  liftSpring: SpringValue;
+  rotYSpring: SpringValue;
+  rotXSpring: SpringValue;
 }
 
 export interface BookcaseRig {
@@ -25,7 +31,7 @@ export interface BookcaseRig {
   group: THREE.Group;
   barLight: THREE.SpotLight;
   fillLight: THREE.PointLight;
-  bulbMaterial: THREE.MeshStandardMaterial;
+  bulbMaterial: THREE.MeshBasicMaterial;
   bookRigs: ShelfBookRig[];
   dispose: () => void;
 }
@@ -35,6 +41,33 @@ export const SHELF_HEIGHT = 1.94;
 export const SHELF_DEPTH = 0.44;
 export const SHELF_SPACING = 2.86;
 export const BOOKS_PER_SHELF_PAGE = 18;
+
+export function createBookBoxGeometry(): THREE.BoxGeometry {
+  const geom = new THREE.BoxGeometry(1, 1, 1);
+  const srcIndex = geom.getIndex()!;
+  const arr = srcIndex.array;
+  const reordered = new Uint16Array(arr.length);
+  const copyFace = (srcFace: number, dstFace: number) => {
+    for (let i = 0; i < 6; i++) {
+      reordered[dstFace * 6 + i] = arr[srcFace * 6 + i];
+    }
+  };
+  copyFace(4, 0);
+  copyFace(1, 1);
+  copyFace(0, 2);
+  copyFace(2, 3);
+  copyFace(3, 4);
+  copyFace(5, 5);
+  geom.setIndex(new THREE.BufferAttribute(reordered, 1));
+  geom.clearGroups();
+  geom.addGroup(0, 6, 0);
+  geom.addGroup(6, 6, 1);
+  geom.addGroup(12, 24, 2);
+  return geom;
+}
+
+const SHARED_UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+const SHARED_BOOK_BOX = createBookBoxGeometry();
 
 export function buildBookcase(
   shelf: ShelfDefinition,
@@ -65,124 +98,63 @@ export function buildBookcase(
     return t;
   };
 
-  const oakMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: wood.oakMap,
-      bumpMap: wood.oakBump,
-      bumpScale: 0.008,
-      roughness: 0.62,
-      metalness: 0.04,
-    }),
-  );
-
-  const backMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: wood.planksMap,
-      bumpMap: wood.planksBump,
-      bumpScale: 0.012,
-      roughness: 0.78,
-      metalness: 0.02,
-    }),
-  );
-
-  const darkTrimMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: wood.darkTrimMap,
-      roughness: 0.56,
-      metalness: 0.06,
-    }),
-  );
+  const oakMat = trackMat(new THREE.MeshLambertMaterial({ map: wood.oakMap }));
+  const backMat = trackMat(new THREE.MeshLambertMaterial({ map: wood.planksMap }));
+  const darkTrimMat = trackMat(new THREE.MeshLambertMaterial({ map: wood.darkTrimMap }));
+  const pagesMat = trackMat(new THREE.MeshLambertMaterial({ map: wood.pagesMap }));
 
   const brassMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xc5a157,
-      roughness: 0.28,
-      metalness: 0.86,
+      roughness: 0.30,
+      metalness: 0.84,
     }),
   );
 
-  const bulbMaterial = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xfff3d4,
-      emissive: 0xffd58a,
-      emissiveIntensity: 1.9,
-      roughness: 0.2,
-    }),
-  );
-
-  const pagesMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: wood.pagesMap,
-      roughness: 0.88,
-      metalness: 0,
-    }),
-  );
+  const bulbMaterial = trackMat(new THREE.MeshBasicMaterial({ color: 0xffecc2 }));
 
   const innerW = SHELF_WIDTH - 0.22;
   const sideW = 0.11;
 
-  const backPanel = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(innerW + 0.04, SHELF_HEIGHT - 0.14, 0.03)),
-    backMat,
-  );
+  const backPanel = new THREE.Mesh(SHARED_UNIT_BOX, backMat);
+  backPanel.scale.set(innerW + 0.04, SHELF_HEIGHT - 0.14, 0.03);
   backPanel.position.set(0, -0.04, -SHELF_DEPTH / 2 + 0.02);
-  backPanel.receiveShadow = true;
   group.add(backPanel);
 
-  const sideGeom = trackGeom(new THREE.BoxGeometry(sideW, SHELF_HEIGHT - 0.08, SHELF_DEPTH));
-  const leftSide = new THREE.Mesh(sideGeom, darkTrimMat);
+  const leftSide = new THREE.Mesh(SHARED_UNIT_BOX, darkTrimMat);
+  leftSide.scale.set(sideW, SHELF_HEIGHT - 0.08, SHELF_DEPTH);
   leftSide.position.set(-SHELF_WIDTH / 2 + sideW / 2, -0.04, 0);
-  leftSide.castShadow = true;
-  leftSide.receiveShadow = true;
   group.add(leftSide);
 
-  const rightSide = new THREE.Mesh(sideGeom, darkTrimMat);
+  const rightSide = new THREE.Mesh(SHARED_UNIT_BOX, darkTrimMat);
+  rightSide.scale.set(sideW, SHELF_HEIGHT - 0.08, SHELF_DEPTH);
   rightSide.position.set(SHELF_WIDTH / 2 - sideW / 2, -0.04, 0);
-  rightSide.castShadow = true;
-  rightSide.receiveShadow = true;
   group.add(rightSide);
 
-  const innerSideGeom = trackGeom(new THREE.BoxGeometry(0.025, SHELF_HEIGHT - 0.14, SHELF_DEPTH - 0.04));
-  const innerLeft = new THREE.Mesh(innerSideGeom, oakMat);
+  const innerLeft = new THREE.Mesh(SHARED_UNIT_BOX, oakMat);
+  innerLeft.scale.set(0.025, SHELF_HEIGHT - 0.14, SHELF_DEPTH - 0.04);
   innerLeft.position.set(-innerW / 2 + 0.012, -0.04, -0.01);
-  innerLeft.receiveShadow = true;
   group.add(innerLeft);
 
-  const innerRight = new THREE.Mesh(innerSideGeom, oakMat);
+  const innerRight = new THREE.Mesh(SHARED_UNIT_BOX, oakMat);
+  innerRight.scale.set(0.025, SHELF_HEIGHT - 0.14, SHELF_DEPTH - 0.04);
   innerRight.position.set(innerW / 2 - 0.012, -0.04, -0.01);
-  innerRight.receiveShadow = true;
   group.add(innerRight);
 
-  const frieze = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(innerW + 0.02, 0.12, SHELF_DEPTH + 0.02)),
-    oakMat,
-  );
+  const frieze = new THREE.Mesh(SHARED_UNIT_BOX, oakMat);
+  frieze.scale.set(innerW + 0.02, 0.12, SHELF_DEPTH + 0.02);
   frieze.position.set(0, SHELF_HEIGHT / 2 - 0.08, 0.01);
-  frieze.castShadow = true;
-  frieze.receiveShadow = true;
   group.add(frieze);
 
-  const crownMid = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(SHELF_WIDTH + 0.08, 0.055, SHELF_DEPTH + 0.08)),
-    oakMat,
-  );
+  const crownMid = new THREE.Mesh(SHARED_UNIT_BOX, oakMat);
+  crownMid.scale.set(SHELF_WIDTH + 0.08, 0.055, SHELF_DEPTH + 0.08);
   crownMid.position.set(0, SHELF_HEIGHT / 2 - 0.005, 0.03);
-  crownMid.castShadow = true;
-  crownMid.receiveShadow = true;
   group.add(crownMid);
 
-  const crownTop = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(SHELF_WIDTH + 0.16, 0.045, SHELF_DEPTH + 0.14)),
-    oakMat,
-  );
+  const crownTop = new THREE.Mesh(SHARED_UNIT_BOX, oakMat);
+  crownTop.scale.set(SHELF_WIDTH + 0.16, 0.045, SHELF_DEPTH + 0.14);
   crownTop.position.set(0, SHELF_HEIGHT / 2 + 0.042, 0.05);
-  crownTop.castShadow = true;
-  crownTop.receiveShadow = true;
   group.add(crownTop);
-
-  const boardGeom = trackGeom(new THREE.BoxGeometry(innerW, 0.052, SHELF_DEPTH - 0.04));
-  const lipGeom = trackGeom(new THREE.BoxGeometry(innerW, 0.058, 0.022));
-  const plaqueGeom = trackGeom(new THREE.BoxGeometry(0.32, 0.038, 0.008));
 
   const shelfLevels = [
     { y: 0.16, plaque: shelf.plaqueTop },
@@ -190,69 +162,51 @@ export function buildBookcase(
   ];
 
   for (const level of shelfLevels) {
-    const board = new THREE.Mesh(boardGeom, oakMat);
+    const board = new THREE.Mesh(SHARED_UNIT_BOX, oakMat);
+    board.scale.set(innerW, 0.052, SHELF_DEPTH - 0.04);
     board.position.set(0, level.y, -0.01);
-    board.castShadow = true;
-    board.receiveShadow = true;
     group.add(board);
 
-    const lip = new THREE.Mesh(lipGeom, oakMat);
+    const lip = new THREE.Mesh(SHARED_UNIT_BOX, oakMat);
+    lip.scale.set(innerW, 0.058, 0.022);
     lip.position.set(0, level.y - 0.002, SHELF_DEPTH / 2 - 0.02);
-    lip.castShadow = true;
-    lip.receiveShadow = true;
     group.add(lip);
 
     const plaqueTex = trackTex(createPlaqueTexture(level.plaque, maxAnisotropy));
-    const plaqueMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: plaqueTex,
-        roughness: 0.34,
-        metalness: 0.62,
-      }),
-    );
-    const plaqueMesh = new THREE.Mesh(plaqueGeom, plaqueMat);
+    const plaqueMat = trackMat(new THREE.MeshLambertMaterial({ map: plaqueTex }));
+    const plaqueMesh = new THREE.Mesh(SHARED_UNIT_BOX, plaqueMat);
+    plaqueMesh.scale.set(0.32, 0.038, 0.008);
     plaqueMesh.position.set(-innerW / 2 + 0.25, level.y - 0.002, SHELF_DEPTH / 2 - 0.006);
     group.add(plaqueMesh);
   }
 
-  const basePlinth = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(SHELF_WIDTH + 0.04, 0.16, SHELF_DEPTH + 0.02)),
-    darkTrimMat,
-  );
+  const basePlinth = new THREE.Mesh(SHARED_UNIT_BOX, darkTrimMat);
+  basePlinth.scale.set(SHELF_WIDTH + 0.04, 0.16, SHELF_DEPTH + 0.02);
   basePlinth.position.set(0, -SHELF_HEIGHT / 2 - 0.02, 0.01);
-  basePlinth.receiveShadow = true;
   group.add(basePlinth);
 
   const barY = SHELF_HEIGHT / 2 + 0.08;
   const barZ = SHELF_DEPTH / 2 + 0.12;
 
   const lampTube = new THREE.Mesh(
-    trackGeom(new THREE.CylinderGeometry(0.018, 0.018, 1.38, 18)),
+    trackGeom(new THREE.CylinderGeometry(0.018, 0.018, 1.38, 12)),
     brassMat,
   );
   lampTube.rotation.z = Math.PI / 2;
   lampTube.position.set(0, barY, barZ);
-  lampTube.castShadow = true;
   group.add(lampTube);
 
-  const lampDiffuser = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(1.30, 0.014, 0.022)),
-    bulbMaterial,
-  );
+  const lampDiffuser = new THREE.Mesh(SHARED_UNIT_BOX, bulbMaterial);
+  lampDiffuser.scale.set(1.30, 0.014, 0.022);
   lampDiffuser.position.set(0, barY - 0.014, barZ);
   group.add(lampDiffuser);
 
-  const armGeom = trackGeom(new THREE.CylinderGeometry(0.008, 0.008, 0.18, 10));
-  const mountGeom = trackGeom(new THREE.CylinderGeometry(0.014, 0.018, 0.045, 12));
+  const armGeom = trackGeom(new THREE.CylinderGeometry(0.008, 0.008, 0.18, 8));
   for (const armX of [-0.46, 0.46]) {
     const arm = new THREE.Mesh(armGeom, brassMat);
     arm.rotation.x = Math.PI / 2;
     arm.position.set(armX, barY + 0.005, barZ - 0.09);
     group.add(arm);
-
-    const mount = new THREE.Mesh(mountGeom, brassMat);
-    mount.position.set(armX, SHELF_HEIGHT / 2 + 0.068, barZ - 0.17);
-    group.add(mount);
   }
 
   const barLight = new THREE.SpotLight(0xffe0a6, 5.2, 4.8, Math.PI / 2.6, 0.85, 1.35);
@@ -264,7 +218,7 @@ export function buildBookcase(
   barLight.castShadow = false;
   group.add(barLight);
 
-  const fillLight = new THREE.PointLight(0xffcf87, 1.25, 3.2, 1.8);
+  const fillLight = new THREE.PointLight(0xffcf87, 1.2, 3.2, 1.8);
   fillLight.position.set(0, -0.18, SHELF_DEPTH / 2 + 0.25);
   group.add(fillLight);
 
@@ -289,49 +243,21 @@ export function buildBookcase(
 
       const coverTex = book.cover ? getCoverTexture(book) : trackTex(createFallbackCoverTexture(book, maxAnisotropy));
       const spineTex = trackTex(createSpineTexture(book, maxAnisotropy, true));
-      const backColor = new THREE.Color(book.spineColor || "#244340").multiplyScalar(0.84);
 
-      const coverMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          map: coverTex,
-          roughness: 0.48,
-          metalness: 0.02,
-        }),
-      );
-      const spineMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          map: spineTex,
-          roughness: 0.78,
-          metalness: 0.01,
-        }),
-      );
-      const backCoverMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: backColor,
-          roughness: 0.66,
-          metalness: 0.01,
-        }),
-      );
+      const coverMat = trackMat(new THREE.MeshLambertMaterial({ map: coverTex }));
+      const spineMat = trackMat(new THREE.MeshLambertMaterial({ map: spineTex }));
 
-      const materials = [
-        pagesMat,
-        spineMat,
-        pagesMat,
-        pagesMat,
-        coverMat,
-        backCoverMat,
-      ];
+      const materials = [coverMat, spineMat, pagesMat];
 
-      const geom = trackGeom(new THREE.BoxGeometry(bookW, bookH, bookD));
-      const mesh = new THREE.Mesh(geom, materials);
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
+      const mesh = new THREE.Mesh(SHARED_BOOK_BOX, materials);
+      mesh.scale.set(bookW, bookH, bookD);
 
       if (isFaceOut) {
         if (cursorX + bookW > maxX) return;
         const posX = cursorX + bookW / 2;
+        const posY = row.boardY + bookH / 2;
         const posZ = -0.02;
-        mesh.position.set(posX, row.boardY + bookH / 2, posZ);
+        mesh.position.set(posX, posY, posZ);
         mesh.rotation.set(-0.045, 0.03, 0);
         cursorX += bookW + 0.065;
         mesh.userData = { type: "shelf-book", bookId: book.id, shelfIndex };
@@ -340,16 +266,23 @@ export function buildBookcase(
           book,
           shelfIndex,
           mesh,
+          isFaceOut: true,
+          baseX: posX,
+          baseY: posY,
           baseZ: posZ,
           baseRotY: 0.03,
-          pullSpring: new SpringValue(0, 210, 24),
-          tiltSpring: new SpringValue(0, 190, 22),
+          baseRotX: -0.045,
+          pullSpring: new SpringValue(0, 175, 22),
+          liftSpring: new SpringValue(0, 175, 22),
+          rotYSpring: new SpringValue(0.03, 155, 21),
+          rotXSpring: new SpringValue(-0.045, 165, 22),
         });
       } else {
         if (cursorX + bookD > maxX) return;
         const posX = cursorX + bookD / 2;
+        const posY = row.boardY + bookH / 2;
         const posZ = -0.035 + ((idx % 3) - 1) * 0.012;
-        mesh.position.set(posX, row.boardY + bookH / 2, posZ);
+        mesh.position.set(posX, posY, posZ);
         mesh.rotation.set(0, Math.PI / 2, 0);
         cursorX += bookD + 0.008;
         if (idx === 4) cursorX += 0.055;
@@ -359,10 +292,16 @@ export function buildBookcase(
           book,
           shelfIndex,
           mesh,
+          isFaceOut: false,
+          baseX: posX,
+          baseY: posY,
           baseZ: posZ,
           baseRotY: Math.PI / 2,
-          pullSpring: new SpringValue(0, 210, 24),
-          tiltSpring: new SpringValue(0, 190, 22),
+          baseRotX: 0,
+          pullSpring: new SpringValue(0, 165, 21),
+          liftSpring: new SpringValue(0, 165, 21),
+          rotYSpring: new SpringValue(Math.PI / 2, 145, 20),
+          rotXSpring: new SpringValue(0, 165, 22),
         });
       }
     });

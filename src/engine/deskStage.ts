@@ -7,10 +7,13 @@ import {
   type WoodTextures,
 } from "./textures";
 
+import { createBookBoxGeometry } from "./bookcase";
+
 export interface DeskBookRig {
   book: BookItem;
   index: number;
   mesh: THREE.Mesh;
+  shadowPlane: THREE.Mesh;
   xSpring: SpringValue;
   zSpring: SpringValue;
   rotYSpring: SpringValue;
@@ -38,6 +41,9 @@ export const DESK_STAGE_Y = -3.35;
 
 const WINDOW_LEFT = 2;
 const WINDOW_RIGHT = 5;
+const SHARED_UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+const SHARED_BOOK_BOX = createBookBoxGeometry();
+const SHARED_SHADOW_PLANE = new THREE.PlaneGeometry(1, 1);
 
 export function createDeskStage(
   wood: WoodTextures,
@@ -47,32 +53,23 @@ export function createDeskStage(
   const group = new THREE.Group();
   group.position.set(0, DESK_STAGE_Y, 0);
 
-  const surfaceMat = new THREE.MeshStandardMaterial({
-    color: 0xe6decb,
-    roughness: 0.74,
-    metalness: 0.01,
-  });
-
-  const surface = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.09, 2.2), surfaceMat);
+  const surfaceMat = new THREE.MeshLambertMaterial({ color: 0xe6decb });
+  const surface = new THREE.Mesh(SHARED_UNIT_BOX, surfaceMat);
+  surface.scale.set(7.2, 0.09, 2.2);
   surface.position.set(0, -0.345, 0.15);
-  surface.receiveShadow = true;
   group.add(surface);
 
-  const deskEdge = new THREE.Mesh(
-    new THREE.BoxGeometry(7.2, 0.055, 0.04),
-    new THREE.MeshStandardMaterial({
-      map: wood.oakMap,
-      roughness: 0.62,
-      metalness: 0.05,
-    }),
-  );
+  const deskEdge = new THREE.Mesh(SHARED_UNIT_BOX, new THREE.MeshLambertMaterial({ map: wood.oakMap }));
+  deskEdge.scale.set(7.2, 0.055, 0.04);
   deskEdge.position.set(0, -0.35, 1.24);
   group.add(deskEdge);
 
-  const pagesMat = new THREE.MeshStandardMaterial({
-    map: wood.pagesMap,
-    roughness: 0.88,
-    metalness: 0,
+  const pagesMat = new THREE.MeshLambertMaterial({ map: wood.pagesMap });
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: wood.shadowMap,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.72,
   });
 
   const brassMat = new THREE.MeshStandardMaterial({
@@ -96,11 +93,8 @@ export function createDeskStage(
     side: THREE.FrontSide,
   });
 
-  const shadeInnerMat = new THREE.MeshStandardMaterial({
-    color: 0xfff3d1,
-    emissive: 0xffd788,
-    emissiveIntensity: 1.45,
-    roughness: 0.4,
+  const shadeInnerMat = new THREE.MeshBasicMaterial({
+    color: 0xffe8b0,
     side: THREE.BackSide,
   });
 
@@ -110,40 +104,45 @@ export function createDeskStage(
   lampGroup.scale.setScalar(0.84);
   group.add(lampGroup);
 
+  const lampShadow = new THREE.Mesh(SHARED_SHADOW_PLANE, contactShadowMat);
+  lampShadow.rotation.x = -Math.PI / 2;
+  lampShadow.scale.set(0.42, 0.36, 1);
+  lampShadow.position.set(0.79, -0.298, 0.12);
+  group.add(lampShadow);
+
   const lampHitMeshes: THREE.Object3D[] = [];
   const registerLampPart = (mesh: THREE.Mesh) => {
     mesh.userData = { type: "desk-lamp" };
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
     lampGroup.add(mesh);
     lampHitMeshes.push(mesh);
   };
 
-  const baseBottom = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.135, 0.024, 32), brassMat);
+  const baseBottom = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.135, 0.024, 24), brassMat);
   baseBottom.position.set(0, 0.012, 0);
   registerLampPart(baseBottom);
 
-  const baseStep = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.108, 0.022, 32), darkBrassMat);
+  const baseStep = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.108, 0.022, 24), darkBrassMat);
   baseStep.position.set(0, 0.034, 0);
   registerLampPart(baseStep);
 
-  const stemLower = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.022, 0.24, 20), brassMat);
+  const stemLower = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.022, 0.24, 14), brassMat);
   stemLower.position.set(0, 0.16, 0);
   registerLampPart(stemLower);
 
-  const stemKnop = new THREE.Mesh(new THREE.SphereGeometry(0.028, 20, 16), brassMat);
+  const stemKnop = new THREE.Mesh(new THREE.SphereGeometry(0.028, 14, 12), brassMat);
   stemKnop.position.set(0, 0.285, 0);
   registerLampPart(stemKnop);
 
-  const stemUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.24, 20), brassMat);
+  const stemUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.24, 14), brassMat);
   stemUpper.position.set(0, 0.41, 0);
   registerLampPart(stemUpper);
 
-  const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.016, 0.018), darkBrassMat);
+  const yoke = new THREE.Mesh(SHARED_UNIT_BOX, darkBrassMat);
+  yoke.scale.set(0.38, 0.016, 0.018);
   yoke.position.set(0, 0.525, 0);
   registerLampPart(yoke);
 
-  const shadeGeom = new THREE.CylinderGeometry(0.072, 0.098, 0.38, 32, 1, true, -Math.PI * 0.62, Math.PI * 1.24);
+  const shadeGeom = new THREE.CylinderGeometry(0.072, 0.098, 0.38, 24, 1, true, -Math.PI * 0.62, Math.PI * 1.24);
   const shade = new THREE.Mesh(shadeGeom, shadeMat);
   shade.rotation.z = Math.PI / 2;
   shade.rotation.x = 0.20;
@@ -151,7 +150,7 @@ export function createDeskStage(
   registerLampPart(shade);
 
   const shadeInner = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.068, 0.094, 0.372, 32, 1, true, -Math.PI * 0.62, Math.PI * 1.24),
+    new THREE.CylinderGeometry(0.068, 0.094, 0.372, 24, 1, true, -Math.PI * 0.62, Math.PI * 1.24),
     shadeInnerMat,
   );
   shadeInner.rotation.z = Math.PI / 2;
@@ -159,37 +158,37 @@ export function createDeskStage(
   shadeInner.position.set(0, 0.52, 0.02);
   lampGroup.add(shadeInner);
 
+  const capGeom = new THREE.CylinderGeometry(0.022, 0.022, 0.018, 12);
   for (const capX of [-0.19, 0.19]) {
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.018, 16), brassMat);
+    const cap = new THREE.Mesh(capGeom, brassMat);
     cap.rotation.z = Math.PI / 2;
     cap.position.set(capX, 0.52, 0.02);
     registerLampPart(cap);
   }
 
   const bulb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.032, 16, 12),
+    new THREE.SphereGeometry(0.032, 10, 8),
     new THREE.MeshBasicMaterial({ color: 0xfff2cc }),
   );
   bulb.position.set(0, 0.49, 0.02);
   lampGroup.add(bulb);
 
-  const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.15, 8), brassMat);
+  const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.15, 6), brassMat);
   chain.position.set(-0.095, 0.42, 0.025);
   registerLampPart(chain);
 
-  const pullBead = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 10), brassMat);
+  const pullBead = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 8), brassMat);
   pullBead.position.set(-0.095, 0.34, 0.025);
   registerLampPart(pullBead);
 
   const bookendGroup = new THREE.Group();
-  const bookendVertical = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.21, 0.17), darkBrassMat);
+  const bookendVertical = new THREE.Mesh(SHARED_UNIT_BOX, darkBrassMat);
+  bookendVertical.scale.set(0.014, 0.21, 0.17);
   bookendVertical.position.set(0.007, 0.105, 0);
-  bookendVertical.castShadow = true;
-  bookendVertical.receiveShadow = true;
   bookendGroup.add(bookendVertical);
-  const bookendBase = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.01, 0.17), darkBrassMat);
+  const bookendBase = new THREE.Mesh(SHARED_UNIT_BOX, darkBrassMat);
+  bookendBase.scale.set(0.11, 0.01, 0.17);
   bookendBase.position.set(0.055, 0.005, 0);
-  bookendBase.receiveShadow = true;
   bookendGroup.add(bookendBase);
   bookendGroup.position.set(0.45, -0.30, -0.04);
   group.add(bookendGroup);
@@ -202,9 +201,7 @@ export function createDeskStage(
   lampTarget.position.set(0.04, -0.32, 0.02);
   group.add(lampTarget);
   lampLight.target = lampTarget;
-  lampLight.castShadow = true;
-  lampLight.shadow.mapSize.set(512, 512);
-  lampLight.shadow.bias = -0.0012;
+  lampLight.castShadow = false;
   group.add(lampLight);
 
   const lampGlow = new THREE.PointLight(0xffd088, 1.25, 2.6, 1.9);
@@ -220,15 +217,17 @@ export function createDeskStage(
   let hoveredBookId: number | null = null;
   const spineCache = new Map<number, THREE.CanvasTexture>();
 
-  function disposeRigs() {
-    for (const rig of bookRigs) {
-      rig.mesh.geometry.dispose();
-      const mats = Array.isArray(rig.mesh.material) ? rig.mesh.material : [rig.mesh.material];
-      for (const m of mats) {
-        if (m !== pagesMat) m.dispose();
-      }
-      booksContainer.remove(rig.mesh);
+  function disposeRig(rig: DeskBookRig) {
+    const mats = Array.isArray(rig.mesh.material) ? rig.mesh.material : [rig.mesh.material];
+    for (const m of mats) {
+      if (m !== pagesMat) m.dispose();
     }
+    booksContainer.remove(rig.mesh);
+    booksContainer.remove(rig.shadowPlane);
+  }
+
+  function disposeRigs() {
+    for (const rig of bookRigs) disposeRig(rig);
     bookRigs = [];
   }
 
@@ -242,12 +241,7 @@ export function createDeskStage(
       if (rig.index >= start && rig.index <= end) {
         existingByIndex.set(rig.index, rig);
       } else {
-        rig.mesh.geometry.dispose();
-        const mats = Array.isArray(rig.mesh.material) ? rig.mesh.material : [rig.mesh.material];
-        for (const m of mats) {
-          if (m !== pagesMat) m.dispose();
-        }
-        booksContainer.remove(rig.mesh);
+        disposeRig(rig);
       }
     }
 
@@ -267,9 +261,9 @@ export function createDeskStage(
       const coverTex = book.cover ? getCoverTexture(book) : createFallbackCoverTexture(book, maxAnisotropy);
       let spineTex = spineCache.get(book.id);
       if (!spineTex) {
-        spineTex = createSpineTexture(book, maxAnisotropy);
+        spineTex = createSpineTexture(book, maxAnisotropy, false);
         spineCache.set(book.id, spineTex);
-        if (spineCache.size > 48) {
+        if (spineCache.size > 40) {
           const firstKey = spineCache.keys().next().value;
           if (firstKey !== undefined) {
             spineCache.get(firstKey)?.dispose();
@@ -277,29 +271,29 @@ export function createDeskStage(
           }
         }
       }
-      const backColor = new THREE.Color(book.spineColor || "#244340").multiplyScalar(0.84);
-
       const materials = [
+        new THREE.MeshLambertMaterial({ map: coverTex }),
+        new THREE.MeshLambertMaterial({ map: spineTex }),
         pagesMat,
-        new THREE.MeshStandardMaterial({ map: spineTex, roughness: 0.78, metalness: 0.01 }),
-        pagesMat,
-        pagesMat,
-        new THREE.MeshStandardMaterial({ map: coverTex, roughness: 0.48, metalness: 0.02 }),
-        new THREE.MeshStandardMaterial({ color: backColor, roughness: 0.68, metalness: 0.01 }),
       ];
 
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), materials);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      const mesh = new THREE.Mesh(SHARED_BOOK_BOX, materials);
+      mesh.scale.set(width, height, depth);
       mesh.position.y = -0.30 + height / 2;
       mesh.userData = { type: "desk-book", bookId: book.id, index: i };
       booksContainer.add(mesh);
+
+      const shadowPlane = new THREE.Mesh(SHARED_SHADOW_PLANE, contactShadowMat);
+      shadowPlane.rotation.x = -Math.PI / 2;
+      shadowPlane.position.set(0, -0.298, 0);
+      booksContainer.add(shadowPlane);
 
       const spawnX = i < currentActive ? -0.95 : 0.75;
       nextRigs.push({
         book,
         index: i,
         mesh,
+        shadowPlane,
         xSpring: new SpringValue(spawnX, 145, 22),
         zSpring: new SpringValue(-0.04, 155, 23),
         rotYSpring: new SpringValue(Math.PI / 2, 130, 21),
@@ -403,20 +397,32 @@ export function createDeskStage(
       const isHovered = rig.book.id === hoveredBookId;
 
       const baseZ = isActive ? 0.06 : rig.index < currentActive ? -0.05 : -0.04;
-      const hoverZ = !isActive && isHovered ? 0.075 : 0;
+      const hoverZ = !isActive && isHovered ? 0.24 : 0;
       rig.zSpring.setTarget(baseZ + hoverZ);
 
-      const baseRot = isActive ? 0.06 + pointerX * 0.08 : Math.PI / 2;
+      const baseRot = isActive
+        ? 0.06 + pointerX * 0.08
+        : isHovered
+          ? 0.14
+          : Math.PI / 2;
       rig.rotYSpring.setTarget(baseRot);
 
-      const baseY = -0.30 + rig.height / 2 + (isActive && isHovered ? 0.012 : 0);
+      const baseY = -0.30 + rig.height / 2 + (isHovered ? 0.022 : 0);
       rig.ySpring.setTarget(baseY);
 
-      rig.mesh.position.x = rig.xSpring.step(dt);
-      rig.mesh.position.y = rig.ySpring.step(dt);
-      rig.mesh.position.z = rig.zSpring.step(dt);
-      rig.mesh.rotation.y = rig.rotYSpring.step(dt);
-      rig.mesh.rotation.x = isActive ? -0.025 + pointerY * 0.04 : 0;
+      const mx = rig.xSpring.step(dt);
+      const my = rig.ySpring.step(dt);
+      const mz = rig.zSpring.step(dt);
+      const mry = rig.rotYSpring.step(dt);
+
+      rig.mesh.position.set(mx, my, mz);
+      rig.mesh.rotation.y = mry;
+      rig.mesh.rotation.x = isActive ? -0.025 + pointerY * 0.04 : isHovered ? -0.03 : 0;
+
+      rig.shadowPlane.position.set(mx, -0.298, mz);
+      const sw = isActive || isHovered ? rig.width * 1.15 : rig.depth * 2.1;
+      const sd = isActive || isHovered ? rig.depth * 2.8 : rig.width * 1.1;
+      rig.shadowPlane.scale.set(sw, sd, 1);
     }
   }
 

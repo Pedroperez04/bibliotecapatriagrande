@@ -268,6 +268,12 @@ export function App() {
 
   return (
     <div className={`library-root mode-${lightMode} view-${viewMode}`}>
+      <div
+        className="mural-backdrop"
+        style={{ backgroundImage: 'url("./assets/mural.webp")' }}
+        aria-hidden="true"
+      />
+      <div className="mural-vignette" aria-hidden="true" />
       <div ref={stageRef} className="stage-canvas" aria-label="Biblioteca virtual tridimensional" />
 
       <div className="dof-edge dof-edge-left" aria-hidden="true" />

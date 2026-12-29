@@ -16,21 +16,17 @@ function createCanvas(width: number, height: number): [HTMLCanvasElement, Canvas
 
 export interface WoodTextures {
   oakMap: THREE.CanvasTexture;
-  oakBump: THREE.CanvasTexture;
   planksMap: THREE.CanvasTexture;
-  planksBump: THREE.CanvasTexture;
   darkTrimMap: THREE.CanvasTexture;
   pagesMap: THREE.CanvasTexture;
+  shadowMap: THREE.CanvasTexture;
 }
 
 export function createWoodTextures(maxAnisotropy: number): WoodTextures {
   const [oakCanvas, oakCtx] = createCanvas(512, 512);
-  const [bumpCanvas, bumpCtx] = createCanvas(512, 512);
 
   oakCtx.fillStyle = "#8f653e";
   oakCtx.fillRect(0, 0, 512, 512);
-  bumpCtx.fillStyle = "#808080";
-  bumpCtx.fillRect(0, 0, 512, 512);
 
   for (let y = 0; y < 512; y += 2) {
     const wave = Math.sin(y * 0.032) * 0.5 + Math.sin(y * 0.11 + 1.4) * 0.35 + (hash2d(y, 3.1) - 0.5) * 0.3;
@@ -40,17 +36,13 @@ export function createWoodTextures(maxAnisotropy: number): WoodTextures {
     const b = Math.min(255, Math.max(0, 62 + Math.round(tone * 0.55)));
     oakCtx.fillStyle = `rgb(${r},${g},${b})`;
     oakCtx.fillRect(0, y, 512, 2);
-
-    const bv = Math.min(255, Math.max(0, 128 + tone * 2));
-    bumpCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
-    bumpCtx.fillRect(0, y, 512, 2);
   }
 
   for (let i = 0; i < 140; i++) {
     const x = hash2d(i, 1.7) * 512;
     const y = hash2d(i, 9.3) * 512;
     const len = 40 + hash2d(i, 5.1) * 180;
-    oakCtx.strokeStyle = i % 2 === 0 ? "rgba(72, 44, 22, 0.14)" : "rgba(196, 152, 102, 0.11)";
+    oakCtx.strokeStyle = i % 2 === 0 ? "rgba(72, 44, 22, 0.16)" : "rgba(196, 152, 102, 0.13)";
     oakCtx.lineWidth = 1 + hash2d(i, 2.2) * 1.6;
     oakCtx.beginPath();
     oakCtx.moveTo(x, y);
@@ -64,18 +56,9 @@ export function createWoodTextures(maxAnisotropy: number): WoodTextures {
   oakMap.wrapT = THREE.RepeatWrapping;
   oakMap.anisotropy = maxAnisotropy;
 
-  const oakBump = new THREE.CanvasTexture(bumpCanvas);
-  oakBump.wrapS = THREE.RepeatWrapping;
-  oakBump.wrapT = THREE.RepeatWrapping;
-  oakBump.anisotropy = maxAnisotropy;
-
-  const [planksCanvas, pCtx] = createCanvas(1024, 512);
-  const [pBumpCanvas, pBCtx] = createCanvas(1024, 512);
+  const [planksCanvas, pCtx] = createCanvas(768, 512);
   const plankCount = 12;
-  const pw = 1024 / plankCount;
-
-  pBCtx.fillStyle = "#848484";
-  pBCtx.fillRect(0, 0, 1024, 512);
+  const pw = 768 / plankCount;
 
   for (let p = 0; p < plankCount; p++) {
     const x0 = Math.floor(p * pw);
@@ -93,72 +76,73 @@ export function createWoodTextures(maxAnisotropy: number): WoodTextures {
       pCtx.fillRect(x0 + x, 0, 2, 512);
     }
 
-    pCtx.fillStyle = "rgba(38, 22, 10, 0.52)";
+    pCtx.fillStyle = "rgba(38, 22, 10, 0.54)";
     pCtx.fillRect(x0, 0, 3, 512);
     pCtx.fillStyle = "rgba(186, 142, 92, 0.14)";
     pCtx.fillRect(x0 + 3, 0, 2, 512);
-
-    pBCtx.fillStyle = "#222222";
-    pBCtx.fillRect(x0, 0, 3, 512);
   }
 
   const topAO = pCtx.createLinearGradient(0, 0, 0, 140);
-  topAO.addColorStop(0, "rgba(22, 13, 6, 0.58)");
+  topAO.addColorStop(0, "rgba(22, 13, 6, 0.62)");
   topAO.addColorStop(1, "rgba(22, 13, 6, 0)");
   pCtx.fillStyle = topAO;
-  pCtx.fillRect(0, 0, 1024, 140);
+  pCtx.fillRect(0, 0, 768, 140);
 
   const botAO = pCtx.createLinearGradient(0, 410, 0, 512);
   botAO.addColorStop(0, "rgba(22, 13, 6, 0)");
-  botAO.addColorStop(1, "rgba(22, 13, 6, 0.42)");
+  botAO.addColorStop(1, "rgba(22, 13, 6, 0.44)");
   pCtx.fillStyle = botAO;
-  pCtx.fillRect(0, 410, 1024, 102);
+  pCtx.fillRect(0, 410, 768, 102);
 
-  const sideL = pCtx.createLinearGradient(0, 0, 96, 0);
-  sideL.addColorStop(0, "rgba(20, 12, 6, 0.5)");
+  const sideL = pCtx.createLinearGradient(0, 0, 72, 0);
+  sideL.addColorStop(0, "rgba(20, 12, 6, 0.52)");
   sideL.addColorStop(1, "rgba(20, 12, 6, 0)");
   pCtx.fillStyle = sideL;
-  pCtx.fillRect(0, 0, 96, 512);
+  pCtx.fillRect(0, 0, 72, 512);
 
-  const sideR = pCtx.createLinearGradient(928, 0, 1024, 0);
+  const sideR = pCtx.createLinearGradient(696, 0, 768, 0);
   sideR.addColorStop(0, "rgba(20, 12, 6, 0)");
-  sideR.addColorStop(1, "rgba(20, 12, 6, 0.5)");
+  sideR.addColorStop(1, "rgba(20, 12, 6, 0.52)");
   pCtx.fillStyle = sideR;
-  pCtx.fillRect(928, 0, 96, 512);
+  pCtx.fillRect(696, 0, 72, 512);
 
   const planksMap = new THREE.CanvasTexture(planksCanvas);
   planksMap.colorSpace = THREE.SRGBColorSpace;
   planksMap.anisotropy = maxAnisotropy;
 
-  const planksBump = new THREE.CanvasTexture(pBumpCanvas);
-  planksBump.anisotropy = maxAnisotropy;
-
-  const [darkCanvas, dCtx] = createCanvas(256, 512);
+  const [darkCanvas, dCtx] = createCanvas(128, 256);
   dCtx.fillStyle = "#2f2c27";
-  dCtx.fillRect(0, 0, 256, 512);
-  for (let x = 0; x < 256; x += 2) {
+  dCtx.fillRect(0, 0, 128, 256);
+  for (let x = 0; x < 128; x += 2) {
     const g = (hash2d(x, 12.1) - 0.5) * 14;
     const c = Math.round(47 + g);
     dCtx.fillStyle = `rgb(${c},${Math.max(0, c - 3)},${Math.max(0, c - 7)})`;
-    dCtx.fillRect(x, 0, 2, 512);
+    dCtx.fillRect(x, 0, 2, 256);
   }
   const darkTrimMap = new THREE.CanvasTexture(darkCanvas);
   darkTrimMap.colorSpace = THREE.SRGBColorSpace;
-  darkTrimMap.anisotropy = maxAnisotropy;
 
-  const [pagesCanvas, pgCtx] = createCanvas(128, 256);
+  const [pagesCanvas, pgCtx] = createCanvas(64, 128);
   pgCtx.fillStyle = "#efe7d3";
-  pgCtx.fillRect(0, 0, 128, 256);
-  for (let x = 0; x < 128; x += 3) {
+  pgCtx.fillRect(0, 0, 64, 128);
+  for (let x = 0; x < 64; x += 2) {
     const alpha = 0.06 + hash2d(x, 4.4) * 0.1;
     pgCtx.fillStyle = `rgba(92, 74, 52, ${alpha})`;
-    pgCtx.fillRect(x, 0, 1, 256);
+    pgCtx.fillRect(x, 0, 1, 128);
   }
   const pagesMap = new THREE.CanvasTexture(pagesCanvas);
   pagesMap.colorSpace = THREE.SRGBColorSpace;
-  pagesMap.anisotropy = maxAnisotropy;
 
-  return { oakMap, oakBump, planksMap, planksBump, darkTrimMap, pagesMap };
+  const [shadowCanvas, sCtx] = createCanvas(128, 128);
+  const sGrad = sCtx.createRadialGradient(64, 64, 10, 64, 64, 62);
+  sGrad.addColorStop(0, "rgba(26, 20, 12, 0.42)");
+  sGrad.addColorStop(0.55, "rgba(26, 20, 12, 0.18)");
+  sGrad.addColorStop(1, "rgba(26, 20, 12, 0)");
+  sCtx.fillStyle = sGrad;
+  sCtx.fillRect(0, 0, 128, 128);
+  const shadowMap = new THREE.CanvasTexture(shadowCanvas);
+
+  return { oakMap, planksMap, darkTrimMap, pagesMap, shadowMap };
 }
 
 export function createPlaqueTexture(label: string, maxAnisotropy: number): THREE.CanvasTexture {

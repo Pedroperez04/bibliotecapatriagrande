@@ -31,14 +31,12 @@ export class LibraryScene {
   private loader = new THREE.TextureLoader();
   private mountedCases = new Map<number, BookcaseRig>();
   private shelfPages = new Map<number, number>();
+  private pendingMounts: number[] = [];
   private deskStage: DeskStage;
   private bookMap = new Map<number, BookItem>();
   private coverTextures = new Map<number, THREE.Texture>();
-  private ambientLight: THREE.AmbientLight;
   private hemiLight: THREE.HemisphereLight;
   private roomKeyLight: THREE.DirectionalLight;
-  private wallMesh: THREE.Mesh;
-  private wallMat: THREE.MeshStandardMaterial;
 
   private viewMode: ViewMode = "shelves";
   private activeShelfIndex = 0;
@@ -54,6 +52,8 @@ export class LibraryScene {
 
   private pointerX = 0;
   private pointerY = 0;
+  private smoothPointerX = 0;
+  private smoothPointerY = 0;
   private pointerMoved = false;
   private raycaster = new THREE.Raycaster();
   private pointerNdc = new THREE.Vector2(99, 99);
@@ -70,6 +70,9 @@ export class LibraryScene {
   private rafId = 0;
   private lastFrameTime = performance.now();
   private disposed = false;
+  private dirtyFrames = 12;
+  private slowFrameStreak = 0;
+  private currentDpr = 1;
 
   constructor(
     container: HTMLElement,
@@ -87,7 +90,6 @@ export class LibraryScene {
     }
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xf6f4e4);
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
@@ -97,58 +99,51 @@ export class LibraryScene {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: "high-performance",
-      alpha: false,
+      alpha: true,
     });
+    this.renderer.setClearColor(0x000000, 0);
+
+    const gl = this.renderer.getContext();
+    const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+    const rendererStr = debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || "") : "";
+    const isSoftware = /swiftshader|llvmpipe|software|microsoft basic render/i.test(rendererStr);
+
+    this.currentDpr = isSoftware
+      ? 0.85
+      : Math.min(window.devicePixelRatio || 1, width > 1200 ? 1.25 : 1.5);
+    this.renderer.setPixelRatio(this.currentDpr);
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = false;
     container.appendChild(this.renderer.domElement);
 
-    this.maxAnisotropy = Math.min(this.renderer.capabilities.getMaxAnisotropy(), 4);
+    this.maxAnisotropy = isSoftware ? 1 : Math.min(this.renderer.capabilities.getMaxAnisotropy(), 4);
 
-    const muralTex = this.loader.load("./assets/mural.webp");
-    muralTex.colorSpace = THREE.SRGBColorSpace;
-    muralTex.wrapS = THREE.RepeatWrapping;
-    muralTex.wrapT = THREE.RepeatWrapping;
-    muralTex.repeat.set(9.2, 5.4);
-    muralTex.anisotropy = this.maxAnisotropy;
-
-    this.wallMat = new THREE.MeshStandardMaterial({
-      map: muralTex,
-      color: new THREE.Color(0xf8f6ea),
-      roughness: 0.95,
-      metalness: 0,
-    });
-
-    this.wallMesh = new THREE.Mesh(new THREE.PlaneGeometry(24, 14), this.wallMat);
-    this.wallMesh.position.set(this.activeShelfIndex * SHELF_SPACING, -1.8, -0.34);
-    this.wallMesh.receiveShadow = true;
-    this.scene.add(this.wallMesh);
-
-    this.ambientLight = new THREE.AmbientLight(0xfff8ea, 0.92);
-    this.scene.add(this.ambientLight);
-
-    this.hemiLight = new THREE.HemisphereLight(0xfff9ee, 0xcabca4, 0.64);
+    this.hemiLight = new THREE.HemisphereLight(0xfff9ee, 0xcabca4, 1.38);
     this.scene.add(this.hemiLight);
 
-    this.roomKeyLight = new THREE.DirectionalLight(0xfff5e0, 0.58);
-    this.roomKeyLight.position.set(1.5, 3.8, 4.2);
+    this.roomKeyLight = new THREE.DirectionalLight(0xfff4dd, 0.55);
+    this.roomKeyLight.position.set(1.2, 3.6, 4.0);
     this.scene.add(this.roomKeyLight);
 
     this.wood = createWoodTextures(this.maxAnisotropy);
 
     this.deskStage = createDeskStage(this.wood, this.getCoverTexture, this.maxAnisotropy);
+    this.deskStage.group.visible = false;
     this.scene.add(this.deskStage.group);
 
-    this.syncVisibleBookcases();
+    this.syncVisibleBookcases(true);
     this.loadDeskForShelf(this.activeShelfIndex, 0);
     this.updateCameraTargets(true);
 
     this.bindEvents();
+    this.wake(24);
     this.animate();
+  }
+
+  private wake(frames = 8) {
+    if (this.dirtyFrames < frames) this.dirtyFrames = frames;
   }
 
   private getCoverTexture = (book: BookItem): THREE.Texture => {
@@ -159,11 +154,11 @@ export class LibraryScene {
       this.coverTextures.set(book.id, fb);
       return fb;
     }
-    const tex = this.loader.load(book.cover);
+    const tex = this.loader.load(book.cover, () => this.wake(4));
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = this.maxAnisotropy;
     this.coverTextures.set(book.id, tex);
-    if (this.coverTextures.size > 160) {
+    if (this.coverTextures.size > 120) {
       const oldest = this.coverTextures.keys().next().value;
       if (oldest !== undefined && oldest !== book.id) {
         this.coverTextures.get(oldest)?.dispose();
@@ -181,10 +176,30 @@ export class LibraryScene {
       .filter((b): b is BookItem => !!b);
   }
 
-  private syncVisibleBookcases() {
+  private mountBookcase(idx: number) {
+    if (this.mountedCases.has(idx)) return;
+    const shelf = this.catalog.shelves[idx];
+    if (!shelf) return;
+    const page = this.shelfPages.get(idx) ?? 0;
+    const shelfBooks = this.getShelfBooks(idx);
+    const rig = buildBookcase(
+      shelf,
+      idx,
+      shelfBooks,
+      page,
+      this.wood,
+      this.getCoverTexture,
+      this.maxAnisotropy,
+    );
+    this.scene.add(rig.group);
+    this.mountedCases.set(idx, rig);
+    this.wake(6);
+  }
+
+  private syncVisibleBookcases(mountAllImmediately = false) {
     const desired = new Set<number>();
-    for (let d = -1; d <= 1; d++) {
-      const idx = this.activeShelfIndex + d;
+    const order = [this.activeShelfIndex, this.activeShelfIndex - 1, this.activeShelfIndex + 1];
+    for (const idx of order) {
       if (idx >= 0 && idx < this.catalog.shelves.length) {
         desired.add(idx);
       }
@@ -199,23 +214,16 @@ export class LibraryScene {
       }
     }
 
-    for (const idx of desired) {
-      if (this.mountedCases.has(idx)) continue;
-      const shelf = this.catalog.shelves[idx];
-      const page = this.shelfPages.get(idx) ?? 0;
-      const shelfBooks = this.getShelfBooks(idx);
-      const rig = buildBookcase(
-        shelf,
-        idx,
-        shelfBooks,
-        page,
-        this.wood,
-        this.getCoverTexture,
-        this.maxAnisotropy,
-      );
-      this.scene.add(rig.group);
-      this.mountedCases.set(idx, rig);
+    this.pendingMounts = [];
+    for (const idx of order) {
+      if (!desired.has(idx) || this.mountedCases.has(idx)) continue;
+      if (mountAllImmediately || idx === this.activeShelfIndex) {
+        this.mountBookcase(idx);
+      } else {
+        this.pendingMounts.push(idx);
+      }
     }
+    this.wake(12);
   }
 
   private loadDeskForShelf(shelfIndex: number, bookIndex: number) {
@@ -223,6 +231,7 @@ export class LibraryScene {
     this.activeDeskIndex = Math.max(0, Math.min(bookIndex, Math.max(0, books.length - 1)));
     this.deskStage.group.position.x = shelfIndex * SHELF_SPACING;
     this.deskStage.setBooks(books, this.activeDeskIndex);
+    this.wake(12);
   }
 
   private getResponsiveDistance(mode: ViewMode): number {
@@ -276,17 +285,21 @@ export class LibraryScene {
         this.lookY.setTarget(ly);
       }
     }
+    this.wake(20);
   }
 
   setLightMode(mode: LightMode) {
     this.lightSpring.setTarget(mode === "lamp" ? 1 : 0);
+    this.wake(30);
   }
 
   setShelf(index: number) {
     const clamped = Math.max(0, Math.min(index, this.catalog.shelves.length - 1));
     this.activeShelfIndex = clamped;
     this.viewMode = "shelves";
-    this.syncVisibleBookcases();
+    this.hoveredBookId = null;
+    this.callbacks.onHoverBook(null);
+    this.syncVisibleBookcases(false);
     this.updateCameraTargets(false);
     this.callbacks.onShelfChange(clamped, this.shelfPages.get(clamped) ?? 0);
   }
@@ -297,18 +310,24 @@ export class LibraryScene {
     const totalPages = Math.max(1, Math.ceil(shelf.bookIds.length / BOOKS_PER_SHELF_PAGE));
     const clampedPage = Math.max(0, Math.min(page, totalPages - 1));
     this.shelfPages.set(this.activeShelfIndex, clampedPage);
-    this.syncVisibleBookcases();
+    this.hoveredBookId = null;
+    this.callbacks.onHoverBook(null);
+    this.syncVisibleBookcases(false);
     this.callbacks.onShelfChange(this.activeShelfIndex, clampedPage);
   }
 
   enterDesk(shelfIndex: number, bookIndex: number) {
     const clampedShelf = Math.max(0, Math.min(shelfIndex, this.catalog.shelves.length - 1));
     this.activeShelfIndex = clampedShelf;
-    this.syncVisibleBookcases();
+    this.hoveredBookId = null;
+    this.deskStage.setHoveredBookId(null);
+    this.callbacks.onHoverBook(null);
+    this.syncVisibleBookcases(false);
     const books = this.getShelfBooks(clampedShelf);
     const clampedBook = Math.max(0, Math.min(bookIndex, Math.max(0, books.length - 1)));
     this.loadDeskForShelf(clampedShelf, clampedBook);
     this.viewMode = "desk";
+    this.deskStage.group.visible = true;
     this.updateCameraTargets(false);
     this.callbacks.onShelfChange(clampedShelf, this.shelfPages.get(clampedShelf) ?? 0);
     if (books[clampedBook]) {
@@ -318,6 +337,9 @@ export class LibraryScene {
 
   exitDesk() {
     this.viewMode = "shelves";
+    this.hoveredBookId = null;
+    this.deskStage.setHoveredBookId(null);
+    this.callbacks.onHoverBook(null);
     this.updateCameraTargets(false);
   }
 
@@ -327,6 +349,7 @@ export class LibraryScene {
     const clamped = Math.max(0, Math.min(bookIndex, books.length - 1));
     this.activeDeskIndex = clamped;
     this.deskStage.setActiveIndex(clamped, false);
+    this.wake(30);
     this.callbacks.onDeskBookChange(books[clamped], clamped);
   }
 
@@ -354,6 +377,7 @@ export class LibraryScene {
     this.dragVelocity = 0;
     this.lastDragTime = performance.now();
     this.renderer.domElement.setPointerCapture(e.pointerId);
+    this.wake(10);
   };
 
   private onPointerMove = (e: PointerEvent) => {
@@ -363,6 +387,7 @@ export class LibraryScene {
     this.pointerX = nx;
     this.pointerY = ny;
     this.pointerNdc.set(nx, ny);
+    this.wake(10);
 
     if (this.isDragging) {
       const now = performance.now();
@@ -453,7 +478,10 @@ export class LibraryScene {
           false,
         );
         if (hits.length > 0) {
-          nextHover = hits[0].object.userData.bookId as number;
+          const hoveredHit = this.hoveredBookId
+            ? hits.find((h) => h.object.userData.bookId === this.hoveredBookId)
+            : null;
+          nextHover = (hoveredHit ?? hits[0]).object.userData.bookId as number;
           cursor = "pointer";
         }
       }
@@ -467,7 +495,10 @@ export class LibraryScene {
           false,
         );
         if (bookHits.length > 0) {
-          nextHover = bookHits[0].object.userData.bookId as number;
+          const hoveredHit = this.hoveredBookId
+            ? bookHits.find((h) => h.object.userData.bookId === this.hoveredBookId)
+            : null;
+          nextHover = (hoveredHit ?? bookHits[0]).object.userData.bookId as number;
           cursor = "pointer";
         }
       }
@@ -479,6 +510,7 @@ export class LibraryScene {
       this.hoveredBookId = nextHover;
       this.deskStage.setHoveredBookId(nextHover);
       this.callbacks.onHoverBook(nextHover ? this.bookMap.get(nextHover) ?? null : null);
+      this.wake(35);
     }
   }
 
@@ -543,6 +575,7 @@ export class LibraryScene {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
     this.updateCameraTargets(false);
+    this.wake(10);
   };
 
   private bindEvents() {
@@ -558,28 +591,97 @@ export class LibraryScene {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.animate);
 
+    if (this.pendingMounts.length > 0) {
+      const nextIdx = this.pendingMounts.shift()!;
+      this.mountBookcase(nextIdx);
+    }
+
     const now = performance.now();
-    const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
+    const rawDt = now - this.lastFrameTime;
+    const dt = Math.min(rawDt / 1000, 0.05);
     this.lastFrameTime = now;
+
+    if (this.pointerMoved && !this.isDragging) {
+      this.pointerMoved = false;
+      this.updateHover();
+    }
+
+    const ptrDelta =
+      Math.abs(this.pointerX - this.smoothPointerX) + Math.abs(this.pointerY - this.smoothPointerY);
+    const hasActiveSprings =
+      !this.camX.isSettled() ||
+      !this.camY.isSettled() ||
+      !this.camZ.isSettled() ||
+      !this.lookX.isSettled() ||
+      !this.lookY.isSettled() ||
+      !this.lightSpring.isSettled() ||
+      ptrDelta > 0.002 ||
+      this.isDragging ||
+      this.dirtyFrames > 0;
+
+    let bookAnimating = false;
+    if (this.viewMode === "shelves") {
+      const activeCase = this.mountedCases.get(this.activeShelfIndex);
+      if (activeCase) {
+        for (const rig of activeCase.bookRigs) {
+          if (!rig.pullSpring.isSettled() || !rig.rotYSpring.isSettled()) {
+            bookAnimating = true;
+            break;
+          }
+        }
+      }
+    } else {
+      for (const rig of this.deskStage.bookRigs) {
+        if (!rig.xSpring.isSettled() || !rig.zSpring.isSettled() || !rig.rotYSpring.isSettled()) {
+          bookAnimating = true;
+          break;
+        }
+      }
+    }
+
+    if (!hasActiveSprings && !bookAnimating) {
+      return;
+    }
+
+    if (this.dirtyFrames > 0) this.dirtyFrames--;
+
+    if (rawDt > 38 && this.currentDpr > 0.78) {
+      this.slowFrameStreak++;
+      if (this.slowFrameStreak >= 10) {
+        this.slowFrameStreak = 0;
+        this.currentDpr = Math.max(0.75, this.currentDpr - 0.15);
+        this.renderer.setPixelRatio(this.currentDpr);
+      }
+    } else {
+      this.slowFrameStreak = 0;
+    }
+
+    const ptrLerp = Math.min(1, dt * 8);
+    this.smoothPointerX += (this.pointerX - this.smoothPointerX) * ptrLerp;
+    this.smoothPointerY += (this.pointerY - this.smoothPointerY) * ptrLerp;
 
     const lampFactor = this.lightSpring.step(dt);
 
-    const dayBg = new THREE.Color(0xf6f4e4);
-    const nightBg = new THREE.Color(0x282b2e);
-    (this.scene.background as THREE.Color).lerpColors(dayBg, nightBg, lampFactor);
+    this.hemiLight.intensity = THREE.MathUtils.lerp(1.38, 0.34, lampFactor);
+    this.roomKeyLight.intensity = THREE.MathUtils.lerp(0.55, 0.12, lampFactor);
 
-    const dayWall = new THREE.Color(0xf8f6ea);
-    const nightWall = new THREE.Color(0x46484b);
-    this.wallMat.color.lerpColors(dayWall, nightWall, lampFactor);
+    const parallaxX = this.isDragging ? 0 : this.smoothPointerX * (this.viewMode === "shelves" ? 0.05 : 0.04);
+    const parallaxY = this.isDragging ? 0 : this.smoothPointerY * 0.022;
 
-    this.ambientLight.intensity = THREE.MathUtils.lerp(0.92, 0.22, lampFactor);
-    this.hemiLight.intensity = THREE.MathUtils.lerp(0.64, 0.16, lampFactor);
-    this.roomKeyLight.intensity = THREE.MathUtils.lerp(0.58, 0.12, lampFactor);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.04, 1.10, lampFactor);
+    const cx = this.camX.step(dt) + parallaxX;
+    const cy = this.camY.step(dt) + parallaxY;
+    const cz = this.camZ.step(dt);
+    const lx = this.lookX.step(dt);
+    const ly = this.lookY.step(dt);
 
+    const showShelves = cy > -2.4;
+    const showDesk = cy < -0.6;
     const isDesk = this.viewMode === "desk";
 
     this.mountedCases.forEach((bc, idx) => {
+      bc.group.visible = showShelves;
+      if (!showShelves) return;
+
       const dist = Math.abs(idx - this.activeShelfIndex);
       const isFocused = dist === 0;
       const targetZ = isFocused ? 0 : -0.32;
@@ -588,48 +690,47 @@ export class LibraryScene {
       bc.barLight.visible = !isDesk && isFocused;
       bc.fillLight.visible = !isDesk && isFocused;
 
-      const baseBar = THREE.MathUtils.lerp(4.4, 7.6, lampFactor);
-      bc.barLight.intensity = baseBar;
+      bc.barLight.intensity = THREE.MathUtils.lerp(4.4, 7.6, lampFactor);
       bc.fillLight.intensity = THREE.MathUtils.lerp(1.05, 1.75, lampFactor);
-      bc.bulbMaterial.emissiveIntensity = isFocused
-        ? THREE.MathUtils.lerp(1.6, 2.7, lampFactor)
-        : 0.85;
 
       for (const rig of bc.bookRigs) {
-        const isHovered = !isDesk && rig.book.id === this.hoveredBookId;
-        rig.pullSpring.setTarget(isHovered ? 0.085 : 0);
-        rig.tiltSpring.setTarget(isHovered ? -0.09 : 0);
+        const isHovered = !isDesk && isFocused && rig.book.id === this.hoveredBookId;
+        if (rig.isFaceOut) {
+          rig.pullSpring.setTarget(isHovered ? 0.14 : 0);
+          rig.liftSpring.setTarget(isHovered ? 0.016 : 0);
+          rig.rotYSpring.setTarget(isHovered ? 0.0 : rig.baseRotY);
+          rig.rotXSpring.setTarget(isHovered ? -0.02 : rig.baseRotX);
+        } else {
+          rig.pullSpring.setTarget(isHovered ? 0.34 : 0);
+          rig.liftSpring.setTarget(isHovered ? 0.018 : 0);
+          rig.rotYSpring.setTarget(isHovered ? 0.03 : rig.baseRotY);
+          rig.rotXSpring.setTarget(isHovered ? -0.025 : rig.baseRotX);
+        }
+
         const pull = rig.pullSpring.step(dt);
-        const tilt = rig.tiltSpring.step(dt);
-        rig.mesh.position.z = rig.baseZ + pull;
-        rig.mesh.rotation.y = rig.baseRotY + tilt;
+        const lift = rig.liftSpring.step(dt);
+        const rotY = rig.rotYSpring.step(dt);
+        const rotX = rig.rotXSpring.step(dt);
+        const edgeShift = !rig.isFaceOut && pull > 0.01
+          ? THREE.MathUtils.clamp(rig.baseX, -0.82, 0.82) - rig.baseX
+          : 0;
+        const shiftFactor = pull / 0.34;
+
+        rig.mesh.position.set(rig.baseX + edgeShift * shiftFactor, rig.baseY + lift, rig.baseZ + pull);
+        rig.mesh.rotation.set(rotX, rotY, 0);
       }
     });
 
-    this.deskStage.lampLight.visible = isDesk;
-    this.deskStage.lampGlow.visible = isDesk;
-    this.deskStage.lampLight.intensity = THREE.MathUtils.lerp(3.8, 7.4, lampFactor);
-    this.deskStage.lampGlow.intensity = THREE.MathUtils.lerp(0.95, 2.1, lampFactor);
-    this.deskStage.shadeMat.emissiveIntensity = THREE.MathUtils.lerp(0.24, 0.54, lampFactor);
-    if (isDesk) {
-      this.deskStage.update(dt, this.pointerX, this.pointerY);
+    this.deskStage.group.visible = showDesk;
+    this.deskStage.lampLight.visible = showDesk;
+    this.deskStage.lampGlow.visible = showDesk;
+    if (showDesk) {
+      this.deskStage.lampLight.intensity = THREE.MathUtils.lerp(3.8, 7.4, lampFactor);
+      this.deskStage.lampGlow.intensity = THREE.MathUtils.lerp(0.95, 2.1, lampFactor);
+      this.deskStage.shadeMat.emissiveIntensity = THREE.MathUtils.lerp(0.24, 0.54, lampFactor);
+      this.deskStage.update(dt, this.smoothPointerX, this.smoothPointerY);
     }
 
-    if (this.pointerMoved && !this.isDragging) {
-      this.pointerMoved = false;
-      this.updateHover();
-    }
-
-    const parallaxX = this.isDragging ? 0 : this.pointerX * (this.viewMode === "shelves" ? 0.055 : 0.045);
-    const parallaxY = this.isDragging ? 0 : this.pointerY * 0.025;
-
-    const cx = this.camX.step(dt) + parallaxX;
-    const cy = this.camY.step(dt) + parallaxY;
-    const cz = this.camZ.step(dt);
-    const lx = this.lookX.step(dt);
-    const ly = this.lookY.step(dt);
-
-    this.wallMesh.position.x = cx;
     this.camera.position.set(cx, cy, cz);
     this.camera.lookAt(lx, ly, 0);
 
