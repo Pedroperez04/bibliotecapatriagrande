@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.*
+.secrets/
+*.dpapi
+*.key
+*.pem
+tsconfig.tsbuildinfo
+PROBAR_BIBLIOTECA.cmd
+.DS_Store
+Thumbs.db
