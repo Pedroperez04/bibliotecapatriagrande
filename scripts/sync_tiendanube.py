@@ -5,6 +5,8 @@ import io
 import json
 import os
 import re
+import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -109,7 +111,7 @@ def extract_spine_palette(img_path: Path):
 def ensure_cover(image_url: str) -> str:
     if not image_url or not image_url.startswith("https://"):
         return ""
-    host = urllib.request.urlparse(image_url).hostname or ""
+    host = urllib.parse.urlparse(image_url).hostname or ""
     if not any(host == h or host.endswith("." + h) for h in ALLOWED_IMAGE_HOSTS):
         return ""
     digest = hashlib.sha256(image_url.encode("utf-8")).hexdigest()[:24]
@@ -224,8 +226,10 @@ for idx, p in enumerate(products):
         cats = prev.get("cats") or ["Catálogo general"]
 
     sample_url = prev.get("sample") or prev_sample_by_isbn.get(isbn, "")
-    price_val = int(float(available_var.get("promotional_price") or available_var.get("price") or 0))
-    regular_val = int(float(available_var.get("price") or price_val))
+    regular_raw = float(available_var.get("price") or 0)
+    promo_raw = float(available_var.get("promotional_price") or 0)
+    price_val = int(promo_raw if promo_raw > 0 else regular_raw)
+    regular_val = int(regular_raw if regular_raw > 0 else price_val)
     pages_num = int("".join(ch for ch in str(pages) if ch.isdigit()) or "0")
     if pages_num <= 0:
         pages_num = 180 + (idx * 47) % 240
