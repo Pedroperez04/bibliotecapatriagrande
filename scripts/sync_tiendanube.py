@@ -17,12 +17,16 @@ PUB_DIR = ROOT / "public"
 TAPAS_DIR = PUB_DIR / "tapas"
 DATA_FILE = PUB_DIR / "data" / "catalogo.json"
 
-STORE_ID = os.environ.get("TIENDANUBE_STORE_ID", "").strip()
-ACCESS_TOKEN = os.environ.get("TIENDANUBE_ACCESS_TOKEN", "").strip()
-USER_AGENT = os.environ.get("TIENDANUBE_USER_AGENT", "PatriaGrandeBiblioteca (contacto@libreriapatriagrande.com)").strip()
+STORE_ID = "".join(ch for ch in os.environ.get("TIENDANUBE_STORE_ID", "") if ch.isdigit())
+RAW_TOKEN = "".join(os.environ.get("TIENDANUBE_ACCESS_TOKEN", "").split())
+ACCESS_TOKEN = re.sub(r"^bearer", "", RAW_TOKEN, flags=re.I) if RAW_TOKEN.lower().startswith("bearer") and len(RAW_TOKEN) > 20 else RAW_TOKEN
+USER_AGENT = (os.environ.get("TIENDANUBE_USER_AGENT") or "").strip() or "PatriaGrandeBiblioteca (contacto@libreriapatriagrande.com)"
+USER_AGENT = " ".join(USER_AGENT.split())
 
 if not STORE_ID or not ACCESS_TOKEN:
     raise SystemExit("Faltan variables de entorno TIENDANUBE_STORE_ID o TIENDANUBE_ACCESS_TOKEN.")
+if not ACCESS_TOKEN.isascii():
+    raise SystemExit("El token contiene caracteres no validos; revisa el secret TIENDANUBE_ACCESS_TOKEN en GitHub.")
 
 TAPAS_DIR.mkdir(parents=True, exist_ok=True)
 DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
