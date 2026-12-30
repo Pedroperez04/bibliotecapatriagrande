@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PUB_DIR = ROOT / "public"
 TAPAS_DIR = PUB_DIR / "tapas"
 DATA_FILE = PUB_DIR / "data" / "catalogo.json"
+SAMPLES_FILE = ROOT / "scripts" / "muestras_verificadas.json"
 
 STORE_ID = "".join(ch for ch in os.environ.get("TIENDANUBE_STORE_ID", "") if ch.isdigit())
 RAW_TOKEN = "".join(os.environ.get("TIENDANUBE_ACCESS_TOKEN", "").split())
@@ -182,7 +183,10 @@ def parse_description(desc_html: str):
 
 previous = json.loads(DATA_FILE.read_text(encoding="utf-8")) if DATA_FILE.exists() else {}
 prev_by_id = {b["id"]: b for b in previous.get("books", [])}
-prev_sample_by_isbn = {b.get("isbn"): b.get("sample") for b in previous.get("books", []) if b.get("isbn") and b.get("sample")}
+prev_sample_by_isbn = json.loads(SAMPLES_FILE.read_text(encoding="utf-8")) if SAMPLES_FILE.exists() else {}
+for b in previous.get("books", []):
+    if b.get("isbn") and b.get("sample") and b["isbn"] not in prev_sample_by_isbn:
+        prev_sample_by_isbn[b["isbn"]] = b["sample"]
 
 priority_order = [
     "Novelas", "Narrativa Argentina", "Poesía", "Cuentos y relatos", "Historia",
