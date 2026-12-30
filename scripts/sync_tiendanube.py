@@ -161,7 +161,8 @@ def variant_has_stock(variant: dict) -> bool:
     return int(stock) > 0
 
 def parse_description(desc_html: str):
-    text = html.unescape(re.sub(r"<[^>]+>", "\n", desc_html or ""))
+    cleaned = re.sub(r'<div[^>]*class=["\'][^"\']*pg-bv-actions[^"\']*["\'][^>]*>.*?</div>', "", desc_html or "", flags=re.I | re.S)
+    text = html.unescape(re.sub(r"<[^>]+>", "\n", cleaned))
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     author = ""
     pages = ""
