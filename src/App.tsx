@@ -150,6 +150,23 @@ export function App() {
     });
 
     sceneRef.current = instance;
+
+    const params = new URLSearchParams(window.location.search);
+    const libroId = Number(params.get("libro"));
+    const autoRead = params.get("leer") === "1";
+    if (Number.isInteger(libroId) && libroId > 0) {
+      const target = catalog.books.find((b) => b.id === libroId);
+      if (target) {
+        const sampleHref = safeHttpsUrl(target.sample);
+        if (autoRead && sampleHref) {
+          window.location.replace(sampleHref);
+        } else {
+          setViewMode("desk");
+          instance.focusBookById(target.id);
+        }
+      }
+    }
+
     return () => {
       instance.dispose();
       sceneRef.current = null;
