@@ -1,13 +1,13 @@
 import * as THREE from "three";
 import type { BookItem } from "../types/library";
+import type { DeviceKind } from "./deviceProfile";
+import { createBookBoxGeometry } from "./bookcase";
 import { SpringValue } from "./spring";
 import {
   createFallbackCoverTexture,
   createSpineTexture,
   type WoodTextures,
 } from "./textures";
-
-import { createBookBoxGeometry } from "./bookcase";
 
 export interface DeskBookRig {
   book: BookItem;
@@ -32,6 +32,7 @@ export interface DeskStage {
   shadeMat: THREE.MeshStandardMaterial;
   lampHitMeshes: THREE.Object3D[];
   bookRigs: DeskBookRig[];
+  setDeviceKind: (kind: DeviceKind) => void;
   setBooks: (books: BookItem[], activeIndex: number) => void;
   setActiveIndex: (activeIndex: number, instant?: boolean) => void;
   setHoveredBookId: (bookId: number | null) => void;
@@ -41,8 +42,6 @@ export interface DeskStage {
 
 export const DESK_STAGE_Y = -3.35;
 
-const WINDOW_LEFT = 2;
-const WINDOW_RIGHT = 5;
 const SHARED_UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 const SHARED_BOOK_BOX = createBookBoxGeometry();
 const SHARED_SHADOW_PLANE = new THREE.PlaneGeometry(1, 1);
@@ -54,6 +53,8 @@ export function createDeskStage(
 ): DeskStage {
   const group = new THREE.Group();
   group.position.set(0, DESK_STAGE_Y, 0);
+
+  let deviceKind: DeviceKind = "desktop";
 
   const surfaceMat = new THREE.MeshLambertMaterial({ color: 0xe6decb });
   const surface = new THREE.Mesh(SHARED_UNIT_BOX, surfaceMat);
@@ -225,6 +226,37 @@ export function createDeskStage(
   let hoveredBookId: number | null = null;
   const spineCache = new Map<number, THREE.CanvasTexture>();
 
+  function getWindowBounds() {
+    if (deviceKind === "mobile") return { left: 1, right: 2, activeCenterX: 0 };
+    if (deviceKind === "tablet") return { left: 1, right: 3, activeCenterX: -0.22 };
+    return { left: 2, right: 5, activeCenterX: -0.34 };
+  }
+
+  function applyLampLayout() {
+    if (deviceKind === "mobile") {
+      lampGroup.visible = false;
+      lampShadow.visible = false;
+      lampLight.position.set(0.0, 0.62, 0.72);
+      lampGlow.position.set(0.0, 0.55, 0.68);
+    } else if (deviceKind === "tablet") {
+      lampGroup.visible = true;
+      lampShadow.visible = true;
+      lampGroup.position.set(0.62, -0.30, 0.12);
+      lampGroup.scale.setScalar(0.78);
+      lampShadow.position.set(0.62, -0.298, 0.12);
+      lampLight.position.set(0.58, 0.16, 0.18);
+      lampGlow.position.set(0.56, 0.12, 0.16);
+    } else {
+      lampGroup.visible = true;
+      lampShadow.visible = true;
+      lampGroup.position.set(0.79, -0.30, 0.12);
+      lampGroup.scale.setScalar(0.84);
+      lampShadow.position.set(0.79, -0.298, 0.12);
+      lampLight.position.set(0.75, 0.16, 0.18);
+      lampGlow.position.set(0.72, 0.12, 0.16);
+    }
+  }
+
   function disposeRig(rig: DeskBookRig) {
     const mats = Array.isArray(rig.mesh.material) ? rig.mesh.material : [rig.mesh.material];
     for (const m of mats) {
@@ -241,9 +273,10 @@ export function createDeskStage(
   }
 
   function buildWindow(activeIndex: number, instant = false) {
+    const bounds = getWindowBounds();
     currentActive = Math.max(0, Math.min(activeIndex, Math.max(0, allBooks.length - 1)));
-    const start = Math.max(0, currentActive - WINDOW_LEFT);
-    const end = Math.min(allBooks.length - 1, currentActive + WINDOW_RIGHT);
+    const start = Math.max(0, currentActive - bounds.left);
+    const end = Math.min(allBooks.length - 1, currentActive + bounds.right);
 
     const existingByIndex = new Map<number, DeskBookRig>();
     for (const rig of bookRigs) {
@@ -265,7 +298,7 @@ export function createDeskStage(
       const book = allBooks[i];
       const height = book.height * 1.96;
       const width = height * 0.68;
-      const depth = Math.max(book.thickness * 1.72, 0.056);
+      const depth = Math.max(book.thickness * (deviceKind === "mobile" ? 2.15 : 1.72), deviceKind === "mobile" ? 0.072 : 0.056);
 
       const coverTex = book.cover ? getCoverTexture(book) : createFallbackCoverTexture(book, maxAnisotropy);
       let spineTex = spineCache.get(book.id);
@@ -280,6 +313,7 @@ export function createDeskStage(
           }
         }
       }
+
       const materials = [
         new THREE.MeshLambertMaterial({ map: coverTex }),
         new THREE.MeshLambertMaterial({ map: spineTex }),
@@ -328,21 +362,23 @@ export function createDeskStage(
     const activeRig = bookRigs.find((r) => r.index === currentActive);
     if (!activeRig) return;
 
-    const activeCenterX = -0.34;
+    const { activeCenterX } = getWindowBounds();
     const activeHalfW = activeRig.width / 2;
+    const isMobile = deviceKind === "mobile";
+    const spineGap = isMobile ? 0.016 : 0.006;
 
     const leftRigs = bookRigs
       .filter((r) => r.index < currentActive)
       .sort((a, b) => b.index - a.index);
 
-    let leftCursor = activeCenterX - activeHalfW - 0.024;
+    let leftCursor = activeCenterX - activeHalfW - (isMobile ? 0.036 : 0.024);
     for (const rig of leftRigs) {
       const tx = leftCursor - rig.depth / 2;
-      leftCursor -= rig.depth + 0.006;
+      leftCursor -= rig.depth + spineGap;
       const tz = -0.05;
       const tr = Math.PI / 2;
       rig.restX = tx;
-      rig.hitMesh.scale.set(rig.depth + 0.006, rig.height, rig.width);
+      rig.hitMesh.scale.set(rig.depth + (isMobile ? 0.03 : 0.006), rig.height, rig.width);
       rig.hitMesh.position.set(tx, -0.30 + rig.height / 2, tz + 0.02);
       if (instant) {
         rig.xSpring.snap(tx);
@@ -358,28 +394,29 @@ export function createDeskStage(
     activeRig.restX = activeCenterX;
     activeRig.hitMesh.scale.set(activeRig.width, activeRig.height, activeRig.depth + 0.04);
     activeRig.hitMesh.position.set(activeCenterX, -0.30 + activeRig.height / 2, 0.055);
+    const activeRotY = isMobile ? 0.0 : 0.06;
     if (instant) {
       activeRig.xSpring.snap(activeCenterX);
       activeRig.zSpring.snap(0.055);
-      activeRig.rotYSpring.snap(0.06);
+      activeRig.rotYSpring.snap(activeRotY);
     } else {
       activeRig.xSpring.setTarget(activeCenterX);
       activeRig.zSpring.setTarget(0.055);
-      activeRig.rotYSpring.setTarget(0.06);
+      activeRig.rotYSpring.setTarget(activeRotY);
     }
 
     const rightRigs = bookRigs
       .filter((r) => r.index > currentActive)
       .sort((a, b) => a.index - b.index);
 
-    let rightCursor = activeCenterX + activeHalfW + 0.026;
+    let rightCursor = activeCenterX + activeHalfW + (isMobile ? 0.036 : 0.026);
     for (const rig of rightRigs) {
       const tx = rightCursor + rig.depth / 2;
-      rightCursor += rig.depth + 0.006;
+      rightCursor += rig.depth + spineGap;
       const tz = -0.04;
       const tr = Math.PI / 2;
       rig.restX = tx;
-      rig.hitMesh.scale.set(rig.depth + 0.006, rig.height, rig.width);
+      rig.hitMesh.scale.set(rig.depth + (isMobile ? 0.03 : 0.006), rig.height, rig.width);
       rig.hitMesh.position.set(tx, -0.30 + rig.height / 2, tz + 0.02);
       if (instant) {
         rig.xSpring.snap(tx);
@@ -392,8 +429,8 @@ export function createDeskStage(
       }
     }
 
-    const bookendX = Math.min(rightCursor + 0.01, 0.56);
-    bookendGroup.visible = rightRigs.length > 0;
+    const bookendX = Math.min(rightCursor + 0.01, deviceKind === "tablet" ? 0.44 : 0.56);
+    bookendGroup.visible = !isMobile && rightRigs.length > 0;
     if (instant) {
       bookendXSpring.snap(bookendX);
     } else {
@@ -401,9 +438,20 @@ export function createDeskStage(
     }
   }
 
+  function setDeviceKind(kind: DeviceKind) {
+    if (deviceKind === kind) return;
+    deviceKind = kind;
+    applyLampLayout();
+    if (allBooks.length > 0) {
+      disposeRigs();
+      buildWindow(currentActive, true);
+    }
+  }
+
   function setBooks(books: BookItem[], activeIndex: number) {
     disposeRigs();
     allBooks = books;
+    applyLampLayout();
     buildWindow(activeIndex, true);
   }
 
@@ -417,6 +465,7 @@ export function createDeskStage(
 
   function update(dt: number, pointerX: number, pointerY: number) {
     bookendGroup.position.x = bookendXSpring.step(dt);
+    const isMobile = deviceKind === "mobile";
     for (const rig of bookRigs) {
       const isActive = rig.index === currentActive;
       const isHovered = rig.book.id === hoveredBookId;
@@ -425,9 +474,9 @@ export function createDeskStage(
 
       if (isActive) {
         rig.zSpring.setTarget(restZ);
-        rig.rotYSpring.setTarget(0.06 + pointerX * 0.08);
+        rig.rotYSpring.setTarget((isMobile ? 0 : 0.06) + (isMobile ? 0 : pointerX * 0.08));
         rig.ySpring.setTarget(restY + (isHovered ? 0.015 : 0));
-      } else if (isHovered) {
+      } else if (isHovered && !isMobile) {
         const cleared = rig.zSpring.value > restZ + 0.20;
         rig.zSpring.setTarget(restZ + 0.34);
         rig.rotYSpring.setTarget(cleared ? 0.08 : Math.PI / 2);
@@ -446,7 +495,7 @@ export function createDeskStage(
 
       rig.mesh.position.set(mx, my, mz);
       rig.mesh.rotation.y = mry;
-      rig.mesh.rotation.x = isActive ? -0.025 + pointerY * 0.04 : isHovered ? -0.02 : 0;
+      rig.mesh.rotation.x = isActive ? (isMobile ? -0.015 : -0.025 + pointerY * 0.04) : isHovered ? -0.02 : 0;
 
       rig.shadowPlane.position.set(mx, -0.298, mz);
       const sw = isActive || isHovered ? rig.width * 1.15 : rig.depth * 2.1;
@@ -470,6 +519,7 @@ export function createDeskStage(
     get bookRigs() {
       return bookRigs;
     },
+    setDeviceKind,
     setBooks,
     setActiveIndex,
     setHoveredBookId,

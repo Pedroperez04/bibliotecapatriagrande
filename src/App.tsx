@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronLeft, ChevronRight } from "lucide-react";
 import type { BookItem, CatalogData, LightMode, ViewMode } from "./types/library";
-import { BOOKS_PER_SHELF_PAGE } from "./engine/bookcase";
+import type { DeviceKind } from "./engine/deviceProfile";
 import { LibraryScene } from "./engine/LibraryScene";
 import { TopCarousel } from "./components/TopCarousel";
 import { BookDrawer } from "./components/BookDrawer";
@@ -39,6 +39,8 @@ export function App() {
   const [lightMode, setLightMode] = useState<LightMode>("mural");
   const [shelfIndex, setShelfIndex] = useState(0);
   const [shelfPage, setShelfPage] = useState(0);
+  const [booksPerPage, setBooksPerPage] = useState(18);
+  const [deviceKind, setDeviceKind] = useState<DeviceKind>("desktop");
   const [deskBookIndex, setDeskBookIndex] = useState(0);
   const [hoveredBook, setHoveredBook] = useState<BookItem | null>(null);
   const [drawerBook, setDrawerBook] = useState<BookItem | null>(null);
@@ -85,7 +87,7 @@ export function App() {
       .filter((b): b is BookItem => !!b);
   }, [currentShelf, bookMap]);
 
-  const totalShelfPages = Math.max(1, Math.ceil(currentShelfBooks.length / BOOKS_PER_SHELF_PAGE));
+  const totalShelfPages = Math.max(1, Math.ceil(currentShelfBooks.length / booksPerPage));
   const activeDeskBook = currentShelfBooks[deskBookIndex] ?? currentShelfBooks[0] ?? null;
 
   const favoriteBooks = useMemo(
@@ -121,9 +123,10 @@ export function App() {
     const startIdx = novelasIdx >= 0 ? novelasIdx : 0;
 
     const instance = new LibraryScene(container, catalog, startIdx, {
-      onShelfChange: (idx, page) => {
+      onShelfChange: (idx, page, perPage) => {
         setShelfIndex(idx);
         setShelfPage(page);
+        setBooksPerPage(perPage);
       },
       onDeskBookChange: (_book, idx) => setDeskBookIndex(idx),
       onHoverBook: (book) => setHoveredBook(book),
@@ -139,6 +142,10 @@ export function App() {
           instance.setLightMode(next);
           return next;
         });
+      },
+      onProfileChange: (profile) => {
+        setDeviceKind(profile.kind);
+        setBooksPerPage(profile.booksPerPage);
       },
     });
 
@@ -172,10 +179,10 @@ export function App() {
   }, []);
 
   const handleEnterActiveShelf = useCallback(() => {
-    const startBookIdx = shelfPage * BOOKS_PER_SHELF_PAGE;
+    const startBookIdx = shelfPage * booksPerPage;
     setViewMode("desk");
     sceneRef.current?.enterDesk(shelfIndex, startBookIdx);
-  }, [shelfIndex, shelfPage]);
+  }, [shelfIndex, shelfPage, booksPerPage]);
 
   const handleLocateBook = useCallback((book: BookItem) => {
     setViewMode("desk");
@@ -267,7 +274,7 @@ export function App() {
   const safeStoreUrl = safeHttpsUrl(catalog.storeUrl) || "https://libreriapatriagrande.mitiendanube.com/";
 
   return (
-    <div className={`library-root mode-${lightMode} view-${viewMode}`}>
+    <div className={`library-root mode-${lightMode} view-${viewMode} device-${deviceKind}`}>
       <div
         className="mural-backdrop"
         style={{ backgroundImage: 'url("./assets/mural.webp")' }}
@@ -323,7 +330,7 @@ export function App() {
                     .join(" · ")}
                 </span>
               </div>
-              {viewMode === "desk" && (
+              {viewMode === "desk" ? (
                 <button
                   type="button"
                   className="bottom-action"
@@ -332,6 +339,17 @@ export function App() {
                   <BookOpen size={15} strokeWidth={1.6} />
                   <span>Ver ficha</span>
                 </button>
+              ) : (
+                deviceKind !== "desktop" && (
+                  <button
+                    type="button"
+                    className="bottom-action"
+                    onClick={() => sceneRef.current?.openPreviewedBook()}
+                  >
+                    <BookOpen size={15} strokeWidth={1.6} />
+                    <span>Ver libro</span>
+                  </button>
+                )
               )}
             </div>
           ) : (
